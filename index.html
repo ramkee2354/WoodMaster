@@ -299,6 +299,22 @@ async function wmRunImport(){
 function shell(body){return `<header><div class="brand">🌲 WoodMaster</div><div class="user">${esc(state.session?.user?.email||"")}${active()?` | ${esc(active().contractor_name)}`:""}</div></header><div class="layout"><nav>${navButton('dashboard','Dashboard','🏠')}${navButton('newload','New Load','＋')}${navButton('loads','Loads','🚚')}${navButton('itc','Final Weighments','⚖')}${navButton('freight','Final Freight Letters','₹')}${navButton('payments','Transportation Payments','⇄')}${navButton('billing','Billing','🧾')}${navButton('masters','Masters','⚙')}${navButton('contractors','Contractors','⇄')}<button onclick="logout()">↪ Sign out</button></nav><main>${body}</main></div>`}
 async function refreshAll(){await refreshContractors();if(active())await refreshMasters();if(active())await refreshLoads();}
 async function refreshContractors(){const r=await sb.from('contractor_master').select('*').eq('is_active',true).order('contractor_name');if(r.error)throw r.error;state.contractors=r.data||[]}
+async function getContractorProfile(contractorId){
+ if(!contractorId)throw new Error('Contractor ID is missing. Refusing to generate a supplier document.');
+ const r=await sb.from('contractor_master').select('*').eq('id',contractorId).maybeSingle();
+ if(r.error)throw r.error;
+ if(!r.data)throw new Error('The contractor linked to this record was not found.');
+ const c=r.data,missing=[];
+ if(!c.contractor_name)missing.push('Contractor name');
+ if(!c.address)missing.push('Registered address');
+ if(!c.pan)missing.push('PAN');
+ if(!c.gstin)missing.push('GSTIN');
+ if(!c.phone)missing.push('Mobile number');
+ if(!c.vendor_code)missing.push('ITC vendor code');
+ if(missing.length)throw new Error('Supplier master is incomplete for '+(c.contractor_name||contractorId)+'. Missing: '+missing.join(', ')+'. Update Contractors before generating this PDF.');
+ return c;
+}
+
 async function refreshMasters(){const contractorId=requireActiveContractorId();const [c,p,v,i]=await Promise.all([sb.from('customer_master').select('*').eq('is_active',true).order('customer_name'),sb.from('po_master').select('*,customer_master(customer_name,gstin)').eq('contractor_id',contractorId).eq('is_active',true).order('po_number'),sb.from('vehicle_master').select('*').eq('is_active',true).order('vehicle_number'),sb.from('itc_master').select('*').eq('is_active',true).order('company_name')]);if(c.error)throw c.error;if(p.error)throw p.error;if(v.error)throw v.error;if(i.error)throw i.error;state.customers=c.data||[];state.pos=p.data||[];state.vehicles=v.data||[];state.itcs=i.data||[]}
 async function refreshLoads(){if(!active()){state.loads=[];return}const allowedPoIds=(state.pos||[]).filter(p=>String(p.contractor_id||'')===String(active().id)).map(p=>p.id);if(!allowedPoIds.length){state.loads=[];return}const r=await sb.from('loads').select('*,vehicle_master(vehicle_number,owner_name,driver_name,current_tare),po_master(po_number,contractor_id,area_name,species_name,wood_rate,handling_other_rate,amc_rate,hsn_code,customer_id,customer_master(customer_name,gstin))').eq('contractor_id',active().id).in('po_id',allowedPoIds).order('load_date',{ascending:false}).order('load_number',{ascending:false}).limit(500);if(r.error)throw r.error;state.loads=(r.data||[]).filter(x=>allowedPoIds.includes(x.po_id)&&String(x.po_master?.contractor_id||'')===String(active().id))}
 
@@ -504,11 +520,11 @@ async function generatePackage(id){
   const vcenterY=(top,bottom,size=NORMAL)=>top-(top-bottom)/2+(size*0.34);
   const fitSize=(str,maxWidth,start=NORMAL,min=8,bold=false)=>{let s=start;set(s,bold);while(s>min&&doc.getTextWidth(safe(str))>maxWidth){s-=0.25;set(s,bold)}return s;};
   const drawFrame=(title)=>{rect(20,20,555,801,null,1.05);text(title,PW/2,53,18,true,'center');line(PW/2-118,70,PW/2+118,70,1.2);};
-  const addrRaw=active()?.address||'15-8-539, Rama Devi Nilayam, Rotary Nagar, Srinagar Colony, Khammam District, Telangana - 507002';
-  const addr=String(addrRaw).replace(/^\s*\d+(?:[-\/]\d+)*\s*,?\s*/,'').replace(/\s*-\s*539\b/g,'').replace(/\s{2,}/g,' ').trim();
-  const fullContractorName=active()?.contractor_name||'SRI VENKATESHWARA TRADERS';
+  const supplier=await getContractorProfile(active()?.id);
+  const addr=String(supplier.address||'').trim();
+  const fullContractorName=supplier.contractor_name;
   const shortContractor=fullContractorName;
-  const supplierGstin=String(active()?.gstin||'36TOHPS0526H1ZE').toUpperCase();
+  const supplierGstin=String(supplier.gstin||'').toUpperCase();
   const supplierStateCode=(supplierGstin.match(/^([0-9]{2})/)||[])[1]||'36';
   const gstStateNames={'01':['Jammu and Kashmir','JK'],'02':['Himachal Pradesh','HP'],'03':['Punjab','PB'],'04':['Chandigarh','CH'],'05':['Uttarakhand','UK'],'06':['Haryana','HR'],'07':['Delhi','DL'],'08':['Rajasthan','RJ'],'09':['Uttar Pradesh','UP'],'10':['Bihar','BR'],'11':['Sikkim','SK'],'12':['Arunachal Pradesh','AR'],'13':['Nagaland','NL'],'14':['Manipur','MN'],'15':['Mizoram','MZ'],'16':['Tripura','TR'],'17':['Meghalaya','ML'],'18':['Assam','AS'],'19':['West Bengal','WB'],'20':['Jharkhand','JH'],'21':['Odisha','OD'],'22':['Chhattisgarh','CG'],'23':['Madhya Pradesh','MP'],'24':['Gujarat','GJ'],'26':['Dadra and Nagar Haveli and Daman and Diu','DH'],'27':['Maharashtra','MH'],'29':['Karnataka','KA'],'30':['Goa','GA'],'31':['Lakshadweep','LD'],'32':['Kerala','KL'],'33':['Tamil Nadu','TN'],'34':['Puducherry','PY'],'35':['Andaman and Nicobar Islands','AN'],'36':['Telangana','TS'],'37':['Andhra Pradesh','AP'],'38':['Ladakh','LA']};
   const supplierState=gstStateNames[supplierStateCode]||['State code '+supplierStateCode,''];
@@ -841,10 +857,9 @@ async function downloadFreightLetter(id){
   const wrap=(str,maxWidth,size=NORMAL,b=false)=>{set(size,b);const words=String(str||'').trim().split(/\s+/).filter(Boolean);const lines=[];let cur='';for(const word of words){const t=cur?cur+' '+word:word;if(doc.getTextWidth(safe(t))<=maxWidth)cur=t;else{if(cur)lines.push(cur);cur=word;}}if(cur)lines.push(cur);return lines.length?lines:[''];};
   const frame=title=>{rect(20,20,555,801,null,1.05);text(title,PW/2,53,18,true,'center');line(PW/2-118,70,PW/2+118,70,1.2);};
 
-  const activeContractor=active();
-  const fullContractorName=activeContractor?.contractor_name||'SRI VENKATESHWARA TRADERS';
-  let address=activeContractor?.address||'15-8-539, Rama Devi Nilayam, Rotary Nagar, Srinagar Colony, Khammam District, Telangana - 507002';
-  address=String(address).replace(/^\s*\d+(?:[-\/]\d+)*\s*,?\s*/,'').replace(/\s*-\s*539\b/g,'').replace(/\s{2,}/g,' ').trim();
+   const activeContractor=await getContractorProfile(active()?.id);
+  const fullContractorName=activeContractor.contractor_name;
+  const address=activeContractor.address;
   const vehicle=String(x.vehicle_master?.vehicle_number||'').toUpperCase();
   const challan=x.dc_number||x.load_number||'';const challanDate=fmtDate(x.load_date);const wc=w.wc_number||'';
   frame('FREIGHT LETTER');
@@ -1284,7 +1299,7 @@ async function printMaterialInvoice(id){
     const {invoice,items}=await getMaterialInvoiceBundle(id);
     if(!invoice)return;
 
-    const contractor=active()||{};
+    const contractor=await getContractorProfile(invoice.contractor_id);
     const loadIds=[...new Set((items||[]).map(x=>x.load_id).filter(Boolean))];
     let loads=[];
     if(loadIds.length){
@@ -1340,13 +1355,13 @@ async function printMaterialInvoice(id){
     const material=po.species_name||firstLoad.load?.species_name||'Eucalyptus Debarked Wood';
     const hsn=po.hsn_code||'44039800';
     const customerName=customer.customer_name||'ITC LTD - PSPD';
-    const supplierName=contractor.contractor_name||'SRI VENKATESHWARA TRADERS';
+    const supplierName=contractor.contractor_name;
     const customerPan=customer.pan||'AAACI5950L';
     const customerGstin=customer.gstin||'36AAACI5950L1ZB';
-    const supplierPan=contractor.pan||'TOHPS0526H';
-    const supplierGstin=contractor.gstin||'36TOHPS0526H1ZE';
-    const phone='9493218336';
-    const supplierCode='1025420';
+    const supplierPan=contractor.pan;
+    const supplierGstin=contractor.gstin;
+    const phone=contractor.phone;
+    const supplierCode=contractor.vendor_code;
 
     // TAX INVOICE heading and top metadata.
     text('TAX INVOICE',PW/2,34,14,true,'center');
@@ -1373,12 +1388,7 @@ async function printMaterialInvoice(id){
 
     let sy=104;
     text(supplierName,330,sy,11,true);sy+=16;
-    const supplierLines=[
-      '15-8-539, Rama Devi Nilayam',
-      'Rotary Nagar, Srinagar Colony',
-      'Khammam District - 507002',
-      'Telangana State (Code 36)'
-    ];
+    const supplierLines=String(contractor.address||'').split(/,\s*/).map(v=>v.trim()).filter(Boolean);
     supplierLines.forEach(v=>{text(v,330,sy,11);sy+=15;});
     text(`Cell : ${phone}`,330,sy,11);sy+=15;
     text(`Vendor Code: ${supplierCode}`,330,sy,11);sy+=15;
@@ -1576,8 +1586,8 @@ async function amcPage(){
 async function createAmcDraft(){alert('AMC draft workflow prepared. Actual entries will be linked to ITC WCs and reimbursed only after month-end verification.')}
 function masters(){const c=active();const custOpts=state.customers.map(v=>`<option value="${v.id}" ${c?.default_customer_id===v.id?'selected':''}>${esc(v.customer_name)}${v.gstin?' — '+esc(v.gstin):''}</option>`).join('');return `<div class="context">Contractor is fixed to <b>${esc(c?.contractor_name)}</b>. Customer is the party who issued the PO. Species/Material is entered directly in each PO — there is no Species Master in the UI.</div><h1>Masters</h1><div class="sectionhead">Default Customer</div><div class="card"><div class="formgrid"><div class="field"><label>Regular / Default Customer</label><select id="defaultCustomer">${custOpts}</select></div></div><div class="actions"><button class="btn primary" onclick="setDefaultCustomer()">Save Default Customer</button></div></div><div class="sectionhead">Customer Master</div><div class="card"><div class="formgrid"><div class="field"><label>Customer Name *</label><input id="cuName"></div><div class="field"><label>Customer Code</label><input id="cuCode"></div><div class="field"><label>GSTIN</label><input id="cuGstin"></div><div class="field"><label>PAN</label><input id="cuPan"></div><div class="field full"><label>Address</label><input id="cuAddress"></div></div><div class="actions"><button class="btn primary" onclick="addCustomer()">Add Customer</button></div></div><div class="section"><div class="tablewrap"><table><thead><tr><th>Customer</th><th>Code</th><th>GSTIN</th><th>Actions</th></tr></thead><tbody>${state.customers.map(v=>`<tr><td>${esc(v.customer_name)}</td><td>${esc(v.customer_code||'')}</td><td>${esc(v.gstin||'')}</td><td><div class="rowactions"><button class="btn secondary mini" onclick="editCustomer('${v.id}')">Edit</button><button class="btn danger mini" onclick="deactivateCustomer('${v.id}')">Deactivate</button></div></td></tr>`).join('')}</tbody></table></div></div><div class="sectionhead">PO Master</div><div class="card"><div class="notice">One PO = one material/species. Enter Area here. Operational PO display is <b>PO Number_Area_First 3 letters of Material_First 3 letters of PO Issued Customer</b>.</div><div class="formgrid"><div class="field"><label>Customer *</label><select id="mCustomer">${custOpts}</select></div><div class="field"><label>PO Number *</label><input id="mPoNumber"></div><div class="field"><label>PO Date *</label><input id="mPoDate" type="date" value="${isoToday()}"></div><div class="field"><label>Area *</label><input id="mArea" placeholder="e.g. WARANGAL"></div><div class="field"><label>Valid From</label><input id="mValidFrom" type="date"></div><div class="field"><label>Valid To</label><input id="mValidTo" type="date"></div><div class="field"><label>PO Quantity (MT)</label><input id="mPoQty" type="number" step="0.001"></div><div class="field"><label>Material / Species *</label><input id="mSpecies" placeholder="Eucalyptus Debarked Wood"></div><div class="field"><label>Wood Rate / MT *</label><input id="mWoodRate" type="number" step="0.01"></div><div class="field"><label>Handling & Other / MT</label><input id="mHandling" type="number" step="0.01"></div><div class="field"><label>AMC / MT</label><input id="mAmc" type="number" step="0.01"></div><div class="field"><label>HSN Code</label><input id="mHsn"></div></div><div class="actions"><button class="btn primary" onclick="addPO()">Add PO</button></div></div><div class="section"><div class="tablewrap"><table><thead><tr><th>PO</th><th>Customer</th><th>Area</th><th>Material</th><th>Qty MT</th><th>Wood Rate</th><th>Handling</th><th>AMC</th><th>Actions</th></tr></thead><tbody>${state.pos.map(v=>`<tr><td>${esc(poLabel(v))}</td><td>${esc(v.customer_master?.customer_name||'')}</td><td>${esc(v.area_name||'')}</td><td>${esc(v.species_name||'')}</td><td>${fmt(v.po_qty)}</td><td>${money(v.wood_rate)}</td><td>${money(v.handling_other_rate)}</td><td>${money(v.amc_rate)}</td><td><div class="rowactions"><button class="btn secondary mini" onclick="editPO('${v.id}')">Edit</button><button class="btn danger mini" onclick="deactivatePO('${v.id}')">Deactivate</button></div></td></tr>`).join('')}</tbody></table></div></div>`}
 function contractors(){return `<div class="topbar"><div><h1>Contractors</h1><div class="sub">Select a contractor to work with its isolated operational records. Use the pencil icon to correct contractor details.</div></div><button class="btn primary" onclick="showRegistration()">＋ Register New Contractor</button></div><div class="contractor-grid">${state.contractors.map(c=>`<div class="contractor-card" onclick="selectContractor('${c.id}')"><button class="contractor-edit-btn" title="Edit contractor details" aria-label="Edit ${esc(c.contractor_name)} details" onclick="event.stopPropagation();editContractor('${c.id}')">✎</button><div style="font-size:30px">🌲</div><div class="contractor-name">${esc(c.contractor_name)}</div><div class="contractor-meta">${esc(c.contractor_code||'')} · ${esc(c.gstin||'')}</div><div class="contractor-action">Open Contractor →</div></div>`).join('')}<div class="contractor-card" onclick="showRegistration()"><div style="font-size:30px">＋</div><div class="contractor-name">Register New Contractor</div><div class="contractor-meta">Upload GST certificate and verify details.</div></div></div>`}
-function editContractor(id){const c=state.contractors.find(x=>String(x.id)===String(id));if(!c)return alert('Contractor record not found. Refresh and try again.');showModal('Edit Contractor Details',`<div class="notice">Correct the address and PIN here. Changes apply to this contractor only and do not change historical loads or invoices.</div><div class="formgrid"><div class="field"><label>Contractor / Trade Name *</label><input id="editContractorName" value="${esc(c.contractor_name||'')}"></div><div class="field"><label>Contractor Code</label><input id="editContractorCode" value="${esc(c.contractor_code||'')}"></div><div class="field"><label>GSTIN</label><input id="editContractorGstin" value="${esc(c.gstin||'')}"></div><div class="field"><label>PAN</label><input id="editContractorPan" value="${esc(c.pan||'')}"></div><div class="field full"><label>Registered Address (including PIN)</label><textarea id="editContractorAddress">${esc(c.address||'')}</textarea><div class="small">Check the PIN carefully before saving. Keep the correct PIN in the address.</div></div></div>`,`saveContractorDetails('${id}')`,'Save Contractor Details')}
-async function saveContractorDetails(id){const name=$('editContractorName').value.trim(),code=$('editContractorCode').value.trim().toUpperCase(),gstin=$('editContractorGstin').value.trim().toUpperCase(),pan=$('editContractorPan').value.trim().toUpperCase(),address=$('editContractorAddress').value.trim();if(!name)return alert('Contractor name is required.');if(gstin&&!/^\d{2}[A-Z]{5}\d{4}[A-Z][A-Z0-9]Z[A-Z0-9]$/.test(gstin))return alert('GSTIN format appears invalid. Verify the GSTIN before saving.');if(code){const dup=await sb.from('contractor_master').select('id').eq('contractor_code',code).neq('id',id).limit(1);if(dup.error)return alert('Could not check contractor code: '+dup.error.message);if(dup.data?.length)return alert('This contractor code is already assigned to another contractor.');}if(gstin){const dup=await sb.from('contractor_master').select('id').eq('gstin',gstin).neq('id',id).limit(1);if(dup.error)return alert('Could not check GSTIN: '+dup.error.message);if(dup.data?.length)return alert('This GSTIN is already assigned to another contractor.');}const r=await sb.from('contractor_master').update({contractor_name:name,contractor_code:code||null,gstin:gstin||null,pan:pan||null,address:address||null,updated_at:new Date().toISOString()}).eq('id',id).select().single();if(r.error)return alert('Contractor details were not saved: '+r.error.message);if(state.selectedContractor?.id===id)state.selectedContractor=r.data;closeModal();await refreshContractors();await render();alert('Contractor details updated successfully. Check the address/PIN in the relevant PDF.');}
+function editContractor(id){const c=state.contractors.find(x=>String(x.id)===String(id));if(!c)return alert('Contractor record not found. Refresh and try again.');showModal('Edit Contractor Details',`<div class="notice">Update the supplier identity, address, mobile number and ITC vendor code. Changes apply only to this contractor; historical transactions and numbering are preserved.</div><div class="formgrid"><div class="field"><label>Contractor / Trade Name *</label><input id="editContractorName" value="${esc(c.contractor_name||'')}"></div><div class="field"><label>Contractor Code</label><input id="editContractorCode" value="${esc(c.contractor_code||'')}"></div><div class="field"><label>GSTIN</label><input id="editContractorGstin" value="${esc(c.gstin||'')}"></div><div class="field"><label>PAN</label><input id="editContractorPan" value="${esc(c.pan||'')}"></div><div class="field"><label>Mobile Number</label><input id="editContractorPhone" value="${esc(c.phone||'')}"></div><div class="field"><label>ITC Vendor Code</label><input id="editContractorVendorCode" value="${esc(c.vendor_code||'')}"></div><div class="field full"><label>Registered Address (including PIN)</label><textarea id="editContractorAddress">${esc(c.address||'')}</textarea><div class="small">Check the PIN carefully before saving. Keep the correct PIN in the address.</div></div></div>`,`saveContractorDetails('${id}')`,'Save Contractor Details')}
+async function saveContractorDetails(id){const name=$('editContractorName').value.trim(),code=$('editContractorCode').value.trim().toUpperCase(),gstin=$('editContractorGstin').value.trim().toUpperCase(),pan=$('editContractorPan').value.trim().toUpperCase(),address=$('editContractorAddress').value.trim(),phone=$('editContractorPhone').value.trim(),vendorCode=$('editContractorVendorCode').value.trim();if(!name)return alert('Contractor name is required.');if(gstin&&!/^\d{2}[A-Z]{5}\d{4}[A-Z][A-Z0-9]Z[A-Z0-9]$/.test(gstin))return alert('GSTIN format appears invalid. Verify the GSTIN before saving.');if(code){const dup=await sb.from('contractor_master').select('id').eq('contractor_code',code).neq('id',id).limit(1);if(dup.error)return alert('Could not check contractor code: '+dup.error.message);if(dup.data?.length)return alert('This contractor code is already assigned to another contractor.');}if(gstin){const dup=await sb.from('contractor_master').select('id').eq('gstin',gstin).neq('id',id).limit(1);if(dup.error)return alert('Could not check GSTIN: '+dup.error.message);if(dup.data?.length)return alert('This GSTIN is already assigned to another contractor.');}const r=await sb.from('contractor_master').update({contractor_name:name,contractor_code:code||null,gstin:gstin||null,pan:pan||null,address:address||null,phone:phone||null,vendor_code:vendorCode||null,updated_at:new Date().toISOString()}).eq('id',id).select().single();if(r.error)return alert('Contractor details were not saved: '+r.error.message);if(state.selectedContractor?.id===id)state.selectedContractor=r.data;closeModal();await refreshContractors();await render();alert('Contractor details updated successfully. Check the address/PIN in the relevant PDF.');}
 function registrationPage(){const nextCode='CON-'+String(Math.max(0,...state.contractors.map(c=>Number((String(c.contractor_code||'').match(/(\d+)$/)||[])[1]||0)))+1).padStart(3,'0');return `<div class="topbar"><div><h1>Register New Contractor</h1><div class="sub">Upload GST registration certificate. Extraction is performed in the browser and the file is not stored in Supabase.</div></div></div><div class="form"><div class="field"><label>GST Registration Certificate (PDF)</label><input id="gstFile" type="file" accept="application/pdf"></div><div id="gstStatus" class="statusbar" style="margin-top:10px">Choose a certificate to extract GSTIN, PAN, legal name, trade name, constitution and address.</div><div class="formgrid" style="margin-top:14px"><div class="field"><label>Trade / Contractor Name *</label><input id="rTrade"></div><div class="field"><label>Legal Name</label><input id="rLegal"></div><div class="field"><label>Contractor Code</label><input id="rCode" value="${nextCode}" required></div><div class="field"><label>GSTIN</label><input id="rGstin"></div><div class="field"><label>PAN</label><input id="rPan"></div><div class="field"><label>Constitution</label><input id="rConst"></div><div class="field full"><label>Registered / Principal Place of Business Address</label><textarea id="rAddress"></textarea></div></div><div class="actions"><button class="btn primary" onclick="createContractor()">Create Contractor</button><button class="btn secondary" onclick="go('contractors')">Cancel</button></div></div>`}
 function gstFieldValue(text, labels, stopLabels){
  const escaped=labels.map(x=>x.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')).join('|');
@@ -1753,7 +1763,7 @@ async function reviewAmcBillingFromMaterialScreen(){
  if(loadIds.length){const lr=await sb.from('loads').select('id,dc_number,load_date,vehicle_master(vehicle_number),po_master(po_number,area_name,species_name)').in('id',loadIds);if(lr.error)return alert('AMC amounts were found, but load details could not be loaded: '+lr.error.message);loads=lr.data||[];}
  const byId=new Map(loads.map(x=>[String(x.id),x]));
  const picked=rows.map(x=>({...x,load:byId.get(String(x.load_id))})).filter(x=>x.load&&(!po||String(x.load?.po_master?.po_number||'')===po));
- window.wmAmcBillRows=picked;window.wmAmcBillMeta={fd,td,po,invoiceNo,billDate:$('amcBillDate')?.value||isoToday()};
+ window.wmAmcBillRows=picked;window.wmAmcBillMeta={fd,td,po,invoiceNo,billDate:$('amcBillDate')?.value||isoToday(),contractorId:active()?.id};
  const totalQty=picked.reduce((a,x)=>a+Number(x.approved_weight||x.net_weight||0),0),total=picked.reduce((a,x)=>a+Number(x.amc_amount||0),0);
  const el=$('amcReviewResults');if(!el)return;
  el.innerHTML=picked.length?`<div class="notice">${picked.length} record(s) · Total quantity ${fmt(totalQty)} MT · Total AMC amount ${money(total)}.</div><div class="tablewrap"><table><thead><tr><th>AMC Bill Date</th><th>WC Number</th><th>Truck</th><th>Qty MT</th><th>Bill No.</th><th>Amount</th><th>Area</th></tr></thead><tbody>${picked.map(x=>`<tr><td>${fmtDate(x.amc_date||x.wc_date)}</td><td>${esc(x.wc_number||'')}</td><td>${esc(x.load?.vehicle_master?.vehicle_number||x.vehicle_number||'')}</td><td>${fmt(x.approved_weight||x.net_weight||0)}</td><td>${esc(x.amc_bill_number||'')}</td><td>${money(x.amc_amount)}</td><td>${esc(x.amc_paid_area||'')}</td></tr>`).join('')}</tbody></table></div><div class="small">Review the saved Final Weighment AMC amounts, then download the AMC CESS BILL.</div>`:`<div class="notice">No saved Final Weighment records with AMC Amount greater than zero were found for AMC Bill Dates ${fmtDate(fd)} to ${fmtDate(td)}${po?' for PO '+esc(po):''}. Confirm that the Final Weighment was saved, not just entered as an unsaved draft.</div>`;
@@ -1782,7 +1792,7 @@ async function createAmcInvoiceDraft(){
  });
  if(r.error)return alert('AMC Draft was not created. '+r.error.message);
  const result=r.data||{},invoiceNo=result.invoice_number||'';
- window.wmAmcBillMeta={...meta,invoiceNo,billDate:date,draftId:result.invoice_id};
+ window.wmAmcBillMeta={...meta,invoiceNo,billDate:date,draftId:result.invoice_id,contractorId:contractor.id};
  alert('AMC Draft '+invoiceNo+' created successfully. Review the AMC CESS BILL before finalizing.');
  await render();
 }
@@ -1807,7 +1817,7 @@ async function printAmcInvoice(id){
   if(ids.length){const [lr,wr]=await Promise.all([sb.from('loads').select('id,dc_number,load_date,vehicle_master(vehicle_number),po_master(po_number,area_name,species_name)').in('id',ids),sb.from('itc_weighments').select('load_id,wc_number,wc_date,vehicle_number,approved_weight,net_weight,amc_amount,amc_date,amc_bill_number,amc_paid_area').in('load_id',ids)]);if(lr.error)throw lr.error;if(wr.error)throw wr.error;loads=lr.data||[];weigh=wr.data||[];}
   const lm=new Map(loads.map(x=>[String(x.id),x])),wm=new Map(weigh.map(x=>[String(x.load_id),x]));
   window.wmAmcBillRows=items.map(i=>{const w=wm.get(String(i.load_id))||{},l=lm.get(String(i.load_id))||{};return {...w,load_id:i.load_id,load:l,wc_number:i.wc_number||w.wc_number,wc_date:i.wc_date||w.wc_date,approved_weight:i.approved_qty,amc_amount:i.total};});
-  window.wmAmcBillMeta={fd:hr.data.from_date,td:hr.data.to_date,po:loads[0]?.po_master?.po_number||'',invoiceNo:hr.data.invoice_number,billDate:hr.data.invoice_date,draftId:id};
+  window.wmAmcBillMeta={fd:hr.data.from_date,td:hr.data.to_date,po:loads[0]?.po_master?.po_number||'',invoiceNo:hr.data.invoice_number,billDate:hr.data.invoice_date,draftId:id,contractorId:hr.data.contractor_id};
   downloadAmcBillTemplate();
  }catch(e){alert('Could not generate AMC CESS BILL: '+(e.message||e));}
 }
@@ -1819,6 +1829,7 @@ async function downloadAmcBillTemplate(){
   const {jsPDF}=window.jspdf;
   const doc=new jsPDF({orientation:'landscape',unit:'mm',format:'a4',compress:true});
   const meta=window.wmAmcBillMeta||{};
+  const supplier=await getContractorProfile(meta.contractorId||active()?.id);
   const po=(state.pos||[]).find(x=>String(x.po_number||'')===String(meta.po||''))||(state.pos||[])[0]||{};
   const totalQty=rows.reduce((a,x)=>a+Number(x.approved_weight||x.net_weight||0),0);
   const total=Math.round((rows.reduce((a,x)=>a+Number(x.amc_amount||0),0)+Number.EPSILON)*100)/100;
@@ -1831,14 +1842,14 @@ async function downloadAmcBillTemplate(){
   doc.setFontSize(10);doc.setFont('helvetica','bold');doc.text('To',left,y);doc.text('From',155,y);y+=4.5;
   doc.setFont('helvetica','normal');doc.setFontSize(9.5);
   const toLines=['ITC LTD - PSPD','Unit: Bhadrachalam','Sarapaka - 507128','Bhadradri Kothagudem District','Telangana State (Code 36)','PAN No: AAACI5950L','GST NO: 36AAACI5950L1ZB'];
-  const fromLines=['SRI VENKATESHWARA TRADERS,','15-8-539, Rama Devi Nilayam,','Rotary Nagar, Srinagar colony,','Khammam - 507002','Telangana State (Code 36)','Cell: 9493218336','Vendor Code: 1025420','PAN NO: TOHPS0526H','GST NO: 36TOHPS0526H1ZE'];
+  const fromLines=[supplier.contractor_name,...String(supplier.address||'').split(/,\s*/).map(v=>v.trim()).filter(Boolean),'Cell: '+supplier.phone,'Vendor Code: '+supplier.vendor_code,'PAN NO: '+supplier.pan,'GST NO: '+supplier.gstin];
   let yy=y;toLines.forEach(t=>{doc.text(t,left,yy);yy+=4;});yy=y;fromLines.forEach(t=>{doc.text(t,155,yy);yy+=4;});
   y=Math.max(y+toLines.length*4,y+fromLines.length*4)+6;
   doc.setFontSize(9.5);
   const metaLines=[
    [`Period From: ${fmtDate(meta.fd)} TO ${fmtDate(meta.td)}`,`Invoice No: ${meta.invoiceNo||''}`],
    [`PO Number: ${meta.po||po.po_number||''}`,`Bill Date: ${fmtDate(meta.billDate)}`],
-   ['Supplier Name: SRI VENKATESHWARA TRADERS','Transporter Name: SRI VENKATESHWARA TRADERS'],
+   ['Supplier Name: '+supplier.contractor_name,'Transporter Name: '+supplier.contractor_name],
    [`Material: ${po.species_name||'Eucalyptus Debarked Wood'}`,'']
   ];
   metaLines.forEach(a=>{doc.text(a[0],left,y);if(a[1])doc.text(a[1],155,y);y+=5;});y+=3;
@@ -1856,7 +1867,7 @@ async function downloadAmcBillTemplate(){
   doc.setFont('helvetica','normal');doc.setFontSize(9);doc.text('• As it is a Reimbursement of Expenses, GST is not applicable on this Bill',left,y);y+=8;
   doc.setFont('helvetica','normal');doc.setFontSize(9.5);doc.text(`Quantity in Words: ${qtyWords(totalQty)}`,pageW/2,y,{align:'center',maxWidth:265});y+=6;
   doc.setFont('helvetica','normal');doc.text(`Amount in Words: ${amountWords(total)}`,pageW/2,y,{align:'center',maxWidth:265});y+=12;
-  doc.setFont('helvetica','normal');doc.setFontSize(9.5);doc.text('Yours faithfully',left,y);y+=12;doc.text('For '+(active()?.contractor_name||'Supplier'),left,y);
+  doc.setFont('helvetica','normal');doc.setFontSize(9.5);doc.text('Yours faithfully',left,y);y+=12;doc.text('For '+supplier.contractor_name,left,y);
   const filename=`${wmContractorPrefix()}_${wmFileSafe(meta.invoiceNo||'AMC')}_${wmFileSafe(wmFinancialYear(meta.billDate))}_${wmBillPeriodLabel(meta.fd,meta.td)}.pdf`;
   doc.save(filename);
  }catch(e){console.error('AMC PDF generation failed:',e);alert('Could not generate AMC PDF: '+(e?.message||e));}
