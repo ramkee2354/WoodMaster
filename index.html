@@ -537,135 +537,175 @@ async function generatePackage(id){
   const challan=x.dc_number||x.load_number||''; const challanDate=fmtDate(x.load_date); const lrNo=x.lr_number||challan; const eway=x.eway_bill_no||'';
   const customer='ITC LTD PSPD'; const itcAddress='Unit: Bhadrachalam, Sarapaka, Burgampahad Mandal, Bhadradri Kothagudem Dt, Telangana - 507128';
 
-  function addLR(){
-   drawFrame('LORRY RECEIPT (LR)');
-   const metaY=112;
-   text('LR Number',left+10,metaY,11,true);text(':',left+82,metaY,11);text(lrNo,left+98,metaY,11,true);
-   text('LR Date',right-140,metaY,11,true);text(':',right-67,metaY,11);text(challanDate,right-51,metaY,11,true);
-   line(left,126,right,126,1.1);
-
-   const boxTop=145,boxBottom=305,mid=(left+right)/2;rect(left,boxTop,width,boxBottom-boxTop,null,1.1);line(mid,boxTop,mid,boxBottom,1.1);
-   text('From',left+10,165,11);text(fullContractorName,left+10,185,13,true);
-   wrapByWidth(addr,mid-left-28,11,false).slice(0,4).forEach((ln,i)=>text(ln,left+10,207+i*15,11));
-   text('To',mid+10,165,11);text(customer,mid+10,185,13,true);
-   wrapByWidth(itcAddress,right-mid-28,11,false).slice(0,4).forEach((ln,i)=>text(ln,mid+10,207+i*15,11));
-
-   const tableTop=325,rowH=30,cols=[118,157,135,117],tableH=rowH*4;rect(left,tableTop,width,tableH,null,1.1);
-   let xx=left;cols.slice(0,-1).forEach(cw=>{xx+=cw;line(xx,tableTop,xx,tableTop+tableH,1.1)});
-   const rows=[['PO Number',poNo,'Gross Weight (MTS)',gross.toFixed(3)],['Species',material,'Tare Weight (MTS)',tare.toFixed(3)],['Truck No',vehicle,'Net Weight (MTS)',networkNet.toFixed(3)],['Way Bill No',eway,'','']];
-   rows.forEach((r,i)=>{
-    const top=tableTop+i*rowH,bottom=top+rowH;if(i)line(left,top,right,top,1.1);
-    const cy=vcenterY(bottom,top,11);
-    text(r[0],left+9,cy,11,true);
-    const valMax=cols[1]-18;const fs=fitSize(r[1],valMax,11,8.5,false);text(r[1],left+cols[0]+9,cy,fs,false);
-    text(r[2],left+cols[0]+cols[1]+9,cy,11,true);
-    const rfs=fitSize(r[3],cols[3]-18,11,9,false);text(r[3],right-cols[3]+9,cy,rfs,false);
-   });
-   text('For '+fullContractorName,right-8,tableTop+tableH+32,11,true,'right');
-  }
-
+  // ===== MODERN DOCUMENT DESIGN: LR / DC / INITIAL FREIGHT LETTER (jsPDF, top-left origin) =====
   const useMergedChargeRowsForSVE=/SRI\s+VENKATESHWARA\s+ENTERPRISES/i.test(fullContractorName);
+  const K={navy:[0,0,0],blue:[0,0,0],ink:[0,0,0],muted:[70,70,70],line:[0,0,0],tint:[255,255,255],white:[255,255,255],soft:[70,70,70]};
+  const ML=34, MR=PW-34, MW=MR-ML;
+  const tc=(t,x,y,o={})=>{const size=finite(o.size,9),b=!!o.b;set(size,b);const c=o.color||K.ink;doc.setTextColor(c[0],c[1],c[2]);doc.text(safe(t),finite(x,0),finite(y,0),{align:o.align||'left'});};
+  const lab=(t,x,y,o={})=>tc(String(t).toUpperCase(),x,y,{size:6.6,b:true,color:K.muted,...o});
+  const fillBox=(x,y,w,h,fill,stroke,lw=0.9)=>{if(fill)doc.setFillColor(fill[0],fill[1],fill[2]);if(stroke){doc.setDrawColor(stroke[0],stroke[1],stroke[2]);doc.setLineWidth(lw)}doc.rect(x,y,w,h,fill&&stroke?'FD':(fill?'F':'S'));};
+  const roundBox=(x,y,w,h,r,fill,stroke,lw=0.9)=>{r=Math.min(r,4);if(fill)doc.setFillColor(fill[0],fill[1],fill[2]);if(stroke){doc.setDrawColor(stroke[0],stroke[1],stroke[2]);doc.setLineWidth(lw)}doc.roundedRect(x,y,w,h,r,r,fill&&stroke?'FD':(fill?'F':'S'));};
+  const hl=(x1,y1,x2,y2,col=K.line,lw=0.5,dash=null)=>{doc.setDrawColor(col[0],col[1],col[2]);doc.setLineWidth(lw);if(dash)doc.setLineDashPattern(dash,0);doc.line(x1,y1,x2,y2);if(dash)doc.setLineDashPattern([],0);};
+  const n2=v=>money2(v);
+  const monogram=(String(fullContractorName).replace(/[^A-Za-z ]/g,'').split(/\s+/).filter(Boolean).map(w=>w[0]).join('').slice(0,2)||'WM').toUpperCase();
+  const stateText=supplierState[0]+(supplierState[1]?' ('+supplierState[1]+')':'');
+  const supPan=active()?.pan||supplierGstin.slice(2,12);
+  const FL_CLERK=300;
+  const consigneeAddrLines=w=>wrapByWidth(itcAddress,w-28,8.2,false).slice(0,3);
+  const dashLine=(x1,y,x2)=>hl(x1,y,x2,y,K.muted,.7,[1.5,2.5]);
 
-  function addDC(){
-   doc.addPage();drawFrame('DELIVERY CHALLAN (DC)');
-   text('Challan No',right-170,112,11,true);text(':',right-102,112,11);text(challan,right-87,112,11,true);
-   text('Challan Date',right-170,132,11,true);text(':',right-102,132,11);text(challanDate,right-87,132,11,true);
-   line(left,148,right,148,1.1);
-
-   // Sequential vertical layout: every section starts only after the previous section is finished.
-   let y=158;
-   const sectionH=22, gap=10;
-   const drawSection=(title,top)=>{rect(left,top,width,sectionH,LIGHT,1.1);hcenter(title,left,right,top+15,11,true);return top+sectionH;};
-   const infoH=100;
-   let contentTop=drawSection('SUPPLIER',y);let supplierBottom=contentTop+infoH;rect(left,contentTop,width,infoH,null,1.15);
-   const rx=left+340,vx=rx+78;
-   text('Name & Address',left+10,contentTop+21,11,true);text(fullContractorName,left+10,contentTop+43,11,true);
-   wrapByWidth(addr,300,11,false).slice(0,3).forEach((ln,i)=>text(ln,left+10,contentTop+65+i*15,11));
-   [['State Code',': '+supplierStateCode,21],['State',': '+supplierState[0]+(supplierState[1]?' ('+supplierState[1]+')':''),39],['GSTIN No',': '+supplierGstin,57],['PAN',': '+(active()?.pan||supplierGstin.slice(2,12)),75],['PO No',': '+poNo,93]].forEach(([lab,val,dy])=>{text(lab,rx,contentTop+dy,11,true);text(val,vx,contentTop+dy,11)});
-
-   y=supplierBottom+gap;contentTop=drawSection('CUSTOMER / CONSIGNEE',y);const customerBottom=contentTop+100;rect(left,contentTop,width,100,null,1.15);
-   text('Name & Address',left+10,contentTop+21,11,true);text('ITC Limited-PSPD',left+10,contentTop+43,11,true);
-   ['UNIT: Bhadrachalam, Sarapaka','Bhadradri-Kothagudem District','Telangana State - 507128'].forEach((ln,i)=>text(ln,left+10,contentTop+65+i*15,11));
-   [['State Code',': 36',21],['State',': Telangana (TS)',39],['GSTIN',': 36AAACI5950L1ZB',57],['PAN',': AAACI5950L',75]].forEach(([lab,val,dy])=>{text(lab,rx,contentTop+dy,11,true);text(val,vx,contentTop+dy,11)});
-
-   y=customerBottom+gap;contentTop=drawSection('PLACE OF SUPPLY',y);const placeH=78,placeBottom=contentTop+placeH;rect(left,contentTop,width,placeH,null,1.15);
-   text('Destination',left+10,contentTop+21,11,true);
-   const destX=left+105;const dest1='ITC Limited-PSPD, UNIT: Bhadrachalam, Sarapaka';const dest2='Bhadradri Kothagudem District, Telangana State - 507128';
-   text(dest1,destX,contentTop+21,fitSize(dest1,260,10.5,9.5,false));text(dest2,destX,contentTop+37,fitSize(dest2,260,10.5,9.5,false));
-   text('Transporter Name',left+10,contentTop+59,11,true);text(': '+fullContractorName,left+130,contentTop+59,fitSize(fullContractorName,150,11,8.5,false));
-   text('Mode of Transport',left+295,contentTop+59,11,true);text(': By Road',left+430,contentTop+59,11);
-   text('LR Number',left+10,contentTop+75,11,true);text(': '+lrNo,left+130,contentTop+75,11);
-   text('Vehicle No',left+295,contentTop+75,11,true);text(': '+vehicle,left+430,contentTop+75,11);
-
-   y=placeBottom+gap;const titleTop=drawSection('DESCRIPTION OF GOODS',y);
-   const tTop=titleTop,hh=38,rh=42,totalH=30;const cols=interStateSupply?[30,105,58,45,40,66,95,88]:[30,105,58,45,40,66,54,54,75];const x=[left];for(const c of cols)x.push(x[x.length-1]+c);const bottom=tTop+hh+3*rh+totalH;
-   rect(left,tTop,width,bottom-tTop,null,1.2);for(let i=1;i<x.length-1;i++)line(x[i],tTop,x[i],bottom,1.0);line(left,tTop+hh,right,tTop+hh,1.0);
-   const heads=interStateSupply?['S.No','Material\nDescription','HSN\nCode','Qty','UOM','Taxable\nValue (Rs.)','IGST(18%)\n(Rs.)','Total Value\n(Rs.)']:['S.No','Material\nDescription','HSN\nCode','Qty','UOM','Taxable\nValue (Rs.)','CGST(9%)\n(Rs.)','SGST(9%)\n(Rs.)','Total Value\n(Rs.)'];
-   heads.forEach((h,i)=>h.split('\n').forEach((v,j)=>hcenter(v,x[i],x[i+1],tTop+15+j*10,8.2,true)));
-   // DC values are calculated from the selected PO and network net weight.
-   // Material = Net MT × Wood Rate; Other Charges = Net MT × Handling & Other Rate.
-   // Freight rate is not added to the ITC material/handling taxable value.
-   const taxableMaterial=networkNet*woodRate, other=networkNet*handling, taxRate=interStateSupply?0.18:0.09;
-   const taxMaterial=taxableMaterial*taxRate, taxOther=other*taxRate;
-   const taxMultiplier=interStateSupply?1:2;
-   const totalWood=taxableMaterial+taxMaterial*taxMultiplier;
-   const totalOther=other+taxOther*taxMultiplier;
-   const totalTaxable=taxableMaterial+other, totalTax=(taxMaterial+taxOther)*taxMultiplier, totalValue=totalTaxable+totalTax;
-   const dataTop=tTop+hh;
-   // For SVE, merge only the numeric cells for Transportation + Other charges; retain all vertical column dividers.
-   line(left,dataTop+rh,x[2],dataTop+rh,1.0);
-   if(!useMergedChargeRowsForSVE)line(x[5],dataTop+rh,right,dataTop+rh,1.0);
-   line(left,dataTop+2*rh,x[2],dataTop+2*rh,1.0);line(left,dataTop+3*rh,right,dataTop+3*rh,1.1);
-   hcenter(hsn,x[2],x[3],dataTop+1.5*rh+4,10.5,false);hcenter(networkNet.toFixed(3),x[3],x[4],dataTop+1.5*rh+4,10.5,false);hcenter('MTS',x[4],x[5],dataTop+1.5*rh+4,10.5,false);
-   hcenter('1',x[0],x[1],dataTop+24,10.5,false);wrapByWidth(material,x[2]-x[1]-12,11,true).slice(0,2).forEach((v,i)=>text(v,x[1]+6,dataTop+18+i*13,11,true));
-   hcenter(money2(taxableMaterial),x[5],x[6],dataTop+24,9.8,false);
-   if(interStateSupply){hcenter(money2(taxMaterial),x[6],x[7],dataTop+24,9.8,false);}
-   else{hcenter(money2(taxMaterial),x[6],x[7],dataTop+24,9.3,false);hcenter(money2(taxMaterial),x[7],x[8],dataTop+24,9.3,false);}
-   hcenter(money2(totalWood),x[x.length-2],x[x.length-1],dataTop+24,9.8,false);
-   hcenter('2',x[0],x[1],dataTop+rh+24,10.5,false);wrapByWidth('Transportation charges',x[2]-x[1]-12,9.8,false).forEach((v,i)=>text(v,x[1]+6,dataTop+rh+18+i*13,10.5));
-   hcenter('3',x[0],x[1],dataTop+2*rh+24,10.5,false);wrapByWidth('Other charges',x[2]-x[1]-12,9.8,false).forEach((v,i)=>text(v,x[1]+6,dataTop+2*rh+18+i*13,10.5));
-   // SVE layout: amounts span the combined Transportation + Other charges cell, centered in each column.
-   // Vertical column dividers remain visible; only the horizontal divider through numeric columns is omitted.
-   // Other contractors retain the existing row-3 amount placement.
-   const chargeAmountY=useMergedChargeRowsForSVE?dataTop+2*rh+4:dataTop+2*rh+24;
-   hcenter(money2(other),x[5],x[6],chargeAmountY,9.8,false);
-   if(interStateSupply){hcenter(money2(taxOther),x[6],x[7],chargeAmountY,9.8,false);hcenter(money2(totalOther),x[7],x[8],chargeAmountY,9.8,false);}
-   else{hcenter(money2(taxOther),x[6],x[7],chargeAmountY,9.3,false);hcenter(money2(taxOther),x[7],x[8],chargeAmountY,9.3,false);hcenter(money2(totalOther),x[8],x[9],chargeAmountY,9.8,false);}
-   const totalTop=dataTop+3*rh;hcenter('TOTAL',x[4],x[5],totalTop+20,10.5,true);hcenter(money2(totalTaxable),x[5],x[6],totalTop+20,9.6,true);
-   if(interStateSupply){hcenter(money2(totalTax),x[6],x[7],totalTop+20,9.6,true);hcenter(money2(totalValue),x[7],x[8],totalTop+20,9.6,true);}
-   else{hcenter(money2(totalTax/2),x[6],x[7],totalTop+20,9.2,true);hcenter(money2(totalTax/2),x[7],x[8],totalTop+20,9.2,true);hcenter(money2(totalValue),x[8],x[9],totalTop+20,9.6,true);}
-   // Dedicated signature area: large deliberate gap after the table.
-   text('For '+fullContractorName,right-8,785,11,true,'right');
+  function mHeader(title,sub){
+    set(20,true); const titleW=doc.getTextWidth(safe(title)); const nameW=Math.max(120,MW-titleW-24);
+    const nlines=wrapByWidth(fullContractorName,nameW,14,true).slice(0,2);
+    nlines.forEach((l,i)=>tc(l,ML,48+i*15,{size:14,b:true}));
+    const ay=48+nlines.length*15-2;
+    wrapByWidth(addr,nameW,7.8,false).slice(0,2).forEach((l,i)=>tc(l,ML,ay+i*9.5,{size:7.8,color:K.muted}));
+    tc(title,MR,50,{size:20,b:true,align:'right'});
+    if(sub)tc(sub,MR,66,{size:8,color:K.muted,align:'right'});
+    hl(ML,92,MR,92,K.ink,1.8);
+  }
+  function mMeta(y,cells){
+    const h=46; roundBox(ML,y,MW,h,10,K.white,K.line,1);
+    const cw=MW/cells.length;
+    cells.forEach((c,i)=>{const cx=ML+i*cw; if(i)hl(cx,y+9,cx,y+h-9); lab(c[0],cx+14,y+17); const v=String(c[1]||'-');tc(v,cx+14,y+33,{size:fitSize(v,cw-24,11.5,8,true),b:true});});
+    return y+h;
+  }
+  function cardTitle(x0,y,t){fillBox(x0+14,y+12,3,11,K.blue); lab(t,x0+22,y+21,{color:K.blue,size:7});}
+  const nameLinesFor=(name,w)=>wrapByWidth(name,w-28,11,true).slice(0,2);
+  function partyBlock(y,x0,w,h,title,name,addrLines,rows){
+    roundBox(x0,y,w,h,10,K.white,K.line,1); cardTitle(x0,y,title);
+    const nl=nameLinesFor(name,w); nl.forEach((l,i)=>tc(l,x0+14,y+42+i*12,{size:nl.length>1?10:11,b:true}));
+    let cy=y+55+(nl.length-1)*12;
+    addrLines.forEach(l=>{tc(l,x0+14,cy,{size:8.2,color:K.muted});cy+=11});
+    cy+=4; rows.forEach(r=>{lab(r[0],x0+14,cy,{size:6.4});tc(r[1],x0+14+52,cy,{size:8.4,b:true});cy+=13});
+  }
+  const partyH=(addrLines,rows,name,w)=>56+((name?nameLinesFor(name,w).length-1:0)*12)+addrLines.length*11+4+rows.length*13+8;
+  function mSignature(y,left){
+    if(left){hl(ML,y,ML+170,y,K.muted,.8);tc(left,ML,y+13,{size:8,color:K.muted});}
+    hl(MR-170,y,MR,y,K.muted,.8);
+    tc('For '+fullContractorName,MR,y-8,{size:fitSize('For '+fullContractorName,300,9,6.5,true),b:true,align:'right'});
+    tc('Authorised Signatory',MR,y+13,{size:8,color:K.muted,align:'right'});
   }
 
+  // -------- LORRY RECEIPT --------
+  function addLR(){
+    mHeader('LORRY RECEIPT','Consignment note');
+    let y=mMeta(112,[['LR Number',lrNo],['LR Date',challanDate],['Way Bill No',eway]])+16;
+    const cw=(MW-14)/2, supA=wrapByWidth(addr,cw-28,8.2,false).slice(0,3), conA=consigneeAddrLines(cw);
+    const fromRows=[['State',stateText]], toRows=[['State','Telangana (TS)']];
+    const h=Math.max(partyH(supA,fromRows,fullContractorName,cw),partyH(conA,toRows,customer,cw));
+    partyBlock(y,ML,cw,h,'From (Consignor)',fullContractorName,supA,fromRows);
+    partyBlock(y,ML+cw+14,cw,h,'To (Consignee)',customer,conA,toRows);
+    y+=h+16;
+    roundBox(ML,y,MW,66,10,K.white,K.line,1); cardTitle(ML,y,'Consignment details');
+    [['PO Number',poNo],['Species',material],['Truck No',vehicle]].forEach((c,i)=>{const cx=ML+14+i*(MW/3);lab(c[0],cx,y+40,{size:6.4});const v=String(c[1]||'-');tc(v,cx,y+55,{size:fitSize(v,MW/3-22,10.5,7.5,true),b:true});});
+    y+=66+18;
+    lab('Weight statement (MTS)',ML,y,{color:K.blue,size:7}); y+=10;
+    const tw3=(MW-24)/3, th=86;
+    [['Gross Weight',gross,false],['Tare Weight',tare,false],['Net Weight',networkNet,true]].forEach((t,i)=>{
+      const tx=ML+i*(tw3+12); roundBox(tx,y,tw3,th,4,K.white,K.ink,t[2]?2:0.9);
+      lab(t[0],tx+16,y+24,{color:K.muted,size:7});
+      tc(Number(t[1]).toFixed(3),tx+16,y+56,{size:24,b:true});
+      tc('MTS',tx+16,y+74,{size:8,color:K.muted});
+    });
+    y+=th+70; mSignature(y); 
+  }
+
+  // -------- DELIVERY CHALLAN --------
+  function addDC(){
+    doc.addPage(); mHeader('DELIVERY CHALLAN','Movement of goods');
+    let y=mMeta(112,[['Challan No',challan],['Challan Date',challanDate],['PO No',poNo],['Vehicle No',vehicle]])+16;
+    const cw=(MW-14)/2, supA=wrapByWidth(addr,cw-28,8.2,false).slice(0,3), conA=consigneeAddrLines(cw);
+    const supRows=[['GSTIN',supplierGstin],['PAN',supPan],['State',stateText+'  |  Code '+supplierStateCode]];
+    const conRows=[['GSTIN','36AAACI5950L1ZB'],['PAN','AAACI5950L'],['State','Telangana (TS)  |  Code 36']];
+    const h=Math.max(partyH(supA,supRows,fullContractorName,cw),partyH(conA,conRows,'ITC Limited-PSPD',cw));
+    partyBlock(y,ML,cw,h,'Supplier',fullContractorName,supA,supRows);
+    partyBlock(y,ML+cw+14,cw,h,'Customer / Consignee','ITC Limited-PSPD',conA,conRows);
+    y+=h+14;
+    const ph=84; roundBox(ML,y,MW,ph,10,K.white,K.line,1); cardTitle(ML,y,'Place of supply');
+    tc('ITC Limited-PSPD',ML+14,y+42,{size:10,b:true});
+    wrapByWidth(itcAddress,MW/2-30,8.2,false).slice(0,3).forEach((l,i)=>tc(l,ML+14,y+55+i*11,{size:8.2,color:K.muted}));
+    hl(ML+MW/2,y+14,ML+MW/2,y+ph-12);
+    [['Transporter',fullContractorName],['Mode','By Road'],['LR Number',lrNo],['Vehicle No',vehicle]].forEach((r,i)=>{const col=i%2,row=Math.floor(i/2);const cx=ML+MW/2+16+col*(MW/4-6);lab(r[0],cx,y+26+row*30,{size:6.4});const vl=wrapByWidth(String(r[1]||'-'),MW/4-20,8,true).slice(0,2);vl.forEach((q,k)=>tc(q,cx,y+39+row*30+k*9-(vl.length>1?4:0),{size:vl.length>1?8:9,b:true}));});
+    y+=ph+18;
+    lab('Description of goods',ML,y,{color:K.blue,size:7}); y+=10;
+    const taxableMaterial=networkNet*woodRate, other=networkNet*handling, taxRate=interStateSupply?0.18:0.09;
+    const taxMaterial=taxableMaterial*taxRate, taxOther=other*taxRate, taxMultiplier=interStateSupply?1:2;
+    const totalWood=taxableMaterial+taxMaterial*taxMultiplier, totalOther=other+taxOther*taxMultiplier;
+    const totalTaxable=taxableMaterial+other, totalTax=(taxMaterial+taxOther)*taxMultiplier, totalValue=totalTaxable+totalTax;
+    const cols=interStateSupply?[26,124,54,48,32,72,82,85]:[26,124,54,48,32,68,58,58,55];
+    const heads=interStateSupply?['S.No','Material Description','HSN Code','Qty','UOM','Taxable (Rs.)','IGST 18% (Rs.)','Total (Rs.)']:['S.No','Material Description','HSN Code','Qty','UOM','Taxable (Rs.)','CGST 9%','SGST 9%','Total (Rs.)'];
+    const taxM=interStateSupply?[n2(taxMaterial)]:[n2(taxMaterial),n2(taxMaterial)], taxO=interStateSupply?[n2(taxOther)]:[n2(taxOther),n2(taxOther)], totT=interStateSupply?[n2(totalTax)]:[n2(totalTax/2),n2(totalTax/2)];
+    const rowsData=[['1',material,hsn,networkNet.toFixed(3),'MTS',n2(taxableMaterial),...taxM,n2(totalWood)],['2','Transportation charges','','','','',...taxM.map(()=>''),''],['3','Other charges','','','',n2(other),...taxO,n2(totalOther)]];
+    const hh=26, rh=30, totH=28, tableH=hh+rowsData.length*rh+totH, bottom=y+tableH;
+    const colX=i=>{let cx=ML;for(let k=0;k<i;k++)cx+=cols[k];return cx};
+    roundBox(ML,y,MW,tableH,10,K.white);
+    hl(ML,y+hh,MR,y+hh,K.ink,1.2);
+    hl(ML,bottom-totH,MR,bottom-totH,K.ink,1.2);
+    const ncol=cols.length;
+    const cell=(i,v,cy,o={})=>{const cx=colX(i), isNum=i>=5;
+      if(o.head)tc(v,isNum?cx+cols[i]-6:(i===0?cx+cols[i]/2:cx+6),cy,{size:7,b:true,color:K.ink,align:isNum?'right':(i===0?'center':'left')});
+      else if(isNum)tc(v,cx+cols[i]-6,cy,{size:8,b:!!o.b,align:'right'});
+      else if(i===0)tc(v,cx+cols[i]/2,cy,{size:8,align:'center'});
+      else tc(v,cx+6,cy,{size:8});};
+    heads.forEach((hd,i)=>cell(i,hd,y+hh/2+2.4,{head:true}));
+    let ry=y+hh;
+    // Rows 2 (Transportation) and 3 (Other charges) stay separate in the description columns,
+    // but their amount columns are merged: one combined amount, centred across both rows.
+    rowsData.forEach((r,ri)=>{
+      r.forEach((v,i)=>{
+        if(i===1){const parts=wrapByWidth(v,cols[1]-12,8,false).slice(0,2);parts.forEach((pt,k)=>cell(i,pt,ry+rh/2+(parts.length>1?-1+k*10:3)));}
+        else if(ri===2&&i>=5){cell(i,v,ry+3,{b:i===ncol-1});}            // combined amount, vertically centred over rows 2+3
+        else cell(i,v,ry+rh/2+3,{b:i===ncol-1&&v!==''});
+      });
+      ry+=rh;
+      if(ri===1)hl(ML+10,ry,colX(5),ry);   // no divider through the merged amount cells
+      else hl(ML+10,ry,MR-10,ry);
+    });
+    tc('TOTAL',colX(5)-8,ry+totH/2+3,{size:8,b:true,color:K.muted,align:'right'});
+    [n2(totalTaxable),...totT,n2(totalValue)].forEach((t,k)=>{const i=5+k;tc(t,colX(i)+cols[i]-6,ry+totH/2+3,{size:8.4,b:true,color:i===ncol-1?K.blue:K.ink,align:'right'});});
+    roundBox(ML,y,MW,tableH,10,null,K.line,1);
+    mSignature(bottom+60); 
+  }
+
+  // -------- FREIGHT LETTER (initial form, completed by hand after unloading) --------
   function addInitialFL(){
-   doc.addPage();drawFrame('FREIGHT LETTER');
-   const metaY=94;
-   text('FROM',left+10,metaY,11,true);text(shortContractor,left+10,metaY+22,16,true);
-   wrapByWidth(addr,360,11,false).slice(0,2).forEach((ln,i)=>text(ln,left+10,metaY+43+i*15,11));
-   text('Challan No.',405,metaY-2,11,true);text(':',469,metaY-2,11);text(challan,483,metaY-2,11,true);
-   text('Challan Date',405,metaY+23,11,true);text(':',469,metaY+23,11);text(challanDate,483,metaY+23,11,true);
-   line(left,175,right,175,1.1);
-   rect(left,190,width,84,null,1.1);text('TO',left+10,211,11,true);text('Vehicle Number',left+10,232,11);text(vehicle,left+10,255,16,true);
-   const top=294,cols=[42,195,175,115],header=28;
-   const rows=[['1','Freight Rate',money2(freightRate)+' / Ton',''],['2','Network Net Weight','',''],['3','Freight Charges','',''],['4','AMC Charges','',''],['5','Gross Amount','',''],['','Gross Amount in Words','',''],['6','Advance','',money2(advance)],['7','Clerk Commission','',money2(300)],['8','Shortage','',''],['9','NET AMOUNT','',''],['','Net Amount in Words','','']];
-   const rowH=32,wordsH=38;const heights=rows.map((r,i)=>r[0]===''?wordsH:rowH);const total=heights.reduce((a,b)=>a+b,0);rect(left,top,width,header+total,1.2);
-   const xs=[left,left+cols[0],left+cols[0]+cols[1],left+cols[0]+cols[1]+cols[2],right];
-   for(let i=1;i<xs.length-1;i++)line(xs[i],top,xs[i],top+header,1.1);
-   ['S.No.','PARTICULARS','QUANTITY / RATE','AMOUNT (Rs.)'].forEach((h,i)=>hcenter(h,xs[i],xs[i+1],top+19,9.2,true));line(left,top+header,right,top+header,1.1);
-   let yy=top+header;
-   rows.forEach((r,i)=>{
-    const rh=heights[i],bottom=yy+rh;
-    line(left,yy+rh,right,yy+rh,1.0);
-    if(r[0]){line(xs[1],yy,xs[1],bottom,1.0);line(xs[2],yy,xs[2],bottom,1.0);line(xs[3],yy,xs[3],bottom,1.0);}else{line(xs[1],yy,xs[1],bottom,1.0);line(xs[2],yy,xs[2],bottom,1.0);}
-    const cy=vcenterY(bottom,yy,11);
-    if(r[0])hcenter(r[0],xs[0],xs[1],cy,11,false);
-    text(r[1],xs[1]+10,cy,11,i===4||i===9);
-    if(r[2])hcenter(r[2],xs[2],xs[3],cy,11,false);
-    if(r[3])hcenter(r[3],xs[3],xs[4],cy,11,false);
-    yy=bottom;
-   });
-   text('For '+fullContractorName,right-8,785,11,true,'right');
+    doc.addPage(); mHeader('FREIGHT LETTER','Transporter freight statement');
+    let y=mMeta(112,[['Challan No',challan],['Challan Date',challanDate],['Vehicle No',vehicle]])+16;
+    const cw=(MW-14)/2, supA=wrapByWidth(addr,cw-28,8.2,false).slice(0,3), h=Math.max(partyH(supA,[],fullContractorName,cw),84);
+    partyBlock(y,ML,cw,h,'From',fullContractorName,supA,[]);
+    roundBox(ML+cw+14,y,cw,h,10,K.white,K.line,1); cardTitle(ML+cw+14,y,'To (Transporter)');
+    lab('Vehicle number',ML+cw+28,y+42,{size:6.4}); tc(vehicle,ML+cw+28,y+62,{size:17,b:true});
+    y+=h+16;
+    lab('Freight statement',ML,y,{color:K.blue,size:7}); y+=8;
+    const cols=[34,250,120,119], hh=26, rh=26, wh=32;
+    const rows=[['1','Freight Rate',n2(freightRate)+' / Ton','',0],['2','Network Net Weight','','',0,'q'],['3','Freight Charges','','',0,'a'],['4','AMC Charges','','',0,'a'],['5','Gross Amount','','',1,'a'],['','Gross Amount in Words','','',2],['6','Advance','',n2(advance),0],['7','Clerk Commission','',n2(FL_CLERK),0],['8','Shortage','','',0,'a'],['9','NET AMOUNT','','',1,'a'],['','Net Amount in Words','','',2]];
+    const heights=rows.map(r=>r[4]===2?wh:rh), tableH=hh+heights.reduce((a,b)=>a+b,0), bottom=y+tableH;
+    const colX=i=>{let cx=ML;for(let k=0;k<i;k++)cx+=cols[k];return cx};
+    roundBox(ML,y,MW,tableH,10,K.white);
+    hl(ML,y+hh,MR,y+hh,K.ink,1.2);
+    ['S.No','PARTICULARS','QUANTITY / RATE','AMOUNT (Rs.)'].forEach((hd,i)=>tc(hd,i===3?colX(3)+cols[3]-8:(i===0?colX(0)+cols[0]/2:colX(i)+8),y+hh/2+2.4,{size:7,b:true,color:K.ink,align:i===3?'right':(i===0?'center':'left')}));
+    let ry=y+hh;
+    rows.forEach((r,ri)=>{
+      const rhh=heights[ri], last=ri===rows.length-1, strong=r[4]===1;
+      if(strong)hl(ML,ry,MR,ry,K.ink,1);
+      const my=ry+rhh/2+3;
+      if(r[4]===2){ tc(r[1],colX(1)+8,my-6,{size:8,color:K.muted}); dashLine(colX(1)+8,ry+rhh-8,MR-14); }
+      else {
+        tc(r[0],colX(0)+cols[0]/2,my,{size:8.4,align:'center',color:K.muted});
+        tc(r[1],colX(1)+8,my,{size:9,b:strong});
+        if(r[2])tc(r[2],colX(2)+8,my,{size:8.6});
+        if(r[3])tc(r[3],colX(3)+cols[3]-8,my,{size:9,b:true,align:'right'});
+        if(r[5]==='q')dashLine(colX(2)+8,ry+rhh-8,colX(3)-8);
+        if(r[5]==='a')dashLine(colX(3)+14,ry+rhh-8,MR-8);
+      }
+      ry+=rhh; if(!last)hl(ML+10,ry,MR-10,ry);
+    });
+    roundBox(ML,y,MW,tableH,10,null,K.line,1);
+    y=bottom+16;
+    const ph=62; roundBox(ML,y,MW,ph,10,K.white,K.line,1); cardTitle(ML,y,'Payment details (to be filled)');
+    [['Account Number',0,.38],['Account Holder Name',.38,.38],['Paid Date',.76,.24]].forEach(f=>{const fx=ML+14+f[1]*MW, fw=f[2]*MW-26;lab(f[0],fx,y+36,{size:6.4});dashLine(fx,y+52,fx+fw);});
+    y+=ph+46; mSignature(y,'Driver Signature'); 
   }
 
   addLR();
@@ -1209,7 +1249,10 @@ function invoiceActionAllowed(action,status){
   // Central permission hook. For now all authenticated users may act; later role-based
   // permissions can be enforced here without changing invoice screens/workflows.
   if(!state.session?.user)return false;
-  return ['edit','delete','finalize'].includes(action) && ['Draft','Finalized'].includes(status);
+  if(!['edit','delete','finalize'].includes(action)||!['Draft','Finalized'].includes(status))return false;
+  // Draft invoices: any signed-in user. Finalized invoices: admins only (fail-closed).
+  if(status==='Finalized')return state.isAdmin===true;
+  return true;
 }
 async function getMaterialInvoiceBundle(id){
   const contractorId=active()?.id;
@@ -1360,113 +1403,114 @@ async function printMaterialInvoice(id){
     const customerGstin=customer.gstin||'36AAACI5950L1ZB';
     const supplierPan=contractor.pan;
     const supplierGstin=contractor.gstin;
+    // Two bill formats by supplier state (taken from the GSTIN):
+    //  - Telangana supplier (code 36, e.g. SVT): SGST 9% + CGST 9%
+    //  - Other-state supplier (e.g. SVE, Andhra Pradesh, code 37): single IGST 18% line
+    const supplierStateCode=(String(supplierGstin||'').trim().match(/^(\d{2})/)||[])[1]||'36';
+    const interStateBill=supplierStateCode!=='36';
     const phone=contractor.phone;
     const supplierCode=contractor.vendor_code;
 
-    // TAX INVOICE heading and top metadata.
-    text('TAX INVOICE',PW/2,34,14,true,'center');
-    text('Tax Invoice NO:',left,58,11,true);
-    text(invoice.invoice_number||'',left+108,58,11,true);
-    text('Date:',right-116,58,11,true,'left');
-    text(fmtDate(invoice.invoice_date),right,58,11,true,'right');
+    // ===== Refined black & white bill layout (laser-printer friendly, multi-page safe) =====
+    const ML=36, MR=PW-36, MW=MR-ML, PAGE_BOTTOM=782, GRAY=[70,70,70];
+    const tcol=(t,x,y,o={})=>{const size=o.size||10,b=!!o.b;doc.setFont('helvetica',b?'bold':'normal');doc.setFontSize(size);const c=o.color||[0,0,0];doc.setTextColor(c[0],c[1],c[2]);doc.text(safe(t),x,y,{align:o.align||'left'});};
+    const labl=(t,x,y)=>tcol(String(t).toUpperCase(),x,y,{size:6.6,b:true,color:GRAY});
+    const rbox=(x,y,w,h,lw=0.9)=>{doc.setLineWidth(lw);doc.setDrawColor(0,0,0);doc.roundedRect(x,y,w,h,4,4,'S');};
+    const sbox=(x,y,w,h,lw=0.8)=>{doc.setLineWidth(lw);doc.setDrawColor(0,0,0);doc.rect(x,y,w,h,'S');};
+    const hr=(x1,y1,x2,y2,lw=0.6)=>{doc.setLineWidth(lw);doc.setDrawColor(0,0,0);doc.line(x1,y1,x2,y2);};
 
-    // To / From blocks. Supplier address is intentionally four lines, including the house number.
-    text('To',left,84,11);
-    text('From',330,84,11);
-    let cy=104;
-    text(customerName,left,cy,11,true);cy+=16;
-    const customerLines=[
-      'Unit: Bhadrachalam',
-      'Sarapaka',
-      'Burgampahad Mandal',
-      'Bhadradri Kothagudem District',
-      'Telangana - 507128'
-    ];
-    customerLines.forEach(v=>{text(v,left,cy,11);cy+=15;});
-    text(`PAN No: ${customerPan}`,left,cy,11);cy+=15;
-    text(`GST NO: ${customerGstin}`,left,cy,11);
+    const drawHeader=(first)=>{
+      if(first){
+        set(20,true); const tw=doc.getTextWidth('TAX INVOICE'); const nameW=Math.max(120,MW-tw-24);
+        const nl=wrap(supplierName,nameW,14,true).slice(0,2);
+        nl.forEach((l,i)=>tcol(l,ML,48+i*15,{size:14,b:true}));
+        const ay=48+nl.length*15-2;
+        const al=wrap(String(contractor.address||'').replace(/\s*\n\s*/g,', '),nameW,7.8,false).slice(0,2);
+        al.forEach((l,i)=>tcol(l,ML,ay+i*9.5,{size:7.8,color:GRAY}));
+        tcol('TAX INVOICE',MR,50,{size:20,b:true,align:'right'});
+        tcol(interStateBill?'Inter-state supply (IGST)':'Intra-state supply (CGST + SGST)',MR,66,{size:8,color:GRAY,align:'right'});
+        const ruleY=Math.max(76,ay+al.length*9.5+2); hr(ML,ruleY,MR,ruleY,1.8); return ruleY+14;
+      }
+      tcol(supplierName,ML,40,{size:11,b:true});
+      tcol('TAX INVOICE (contd.)',MR,40,{size:11,b:true,align:'right'});
+      tcol('Invoice No: '+(invoice.invoice_number||''),MR,53,{size:8,color:GRAY,align:'right'});
+      hr(ML,60,MR,60,1.2); return 76;
+    };
+    let y=drawHeader(true);
+    const ensure=(h,redraw)=>{if(y+h>PAGE_BOTTOM){doc.addPage();y=drawHeader(false);if(redraw)redraw();return true}return false;};
 
-    let sy=104;
-    text(supplierName,330,sy,11,true);sy+=16;
-    const supplierLines=String(contractor.address||'').split(/,\s*/).map(v=>v.trim()).filter(Boolean);
-    supplierLines.forEach(v=>{text(v,330,sy,11);sy+=15;});
-    text(`Cell : ${phone}`,330,sy,11);sy+=15;
-    text(`Vendor Code: ${supplierCode}`,330,sy,11);sy+=15;
-    text(`PAN NO: ${supplierPan}`,330,sy,11);sy+=15;
-    text(`GST NO: ${supplierGstin}`,330,sy,11);
+    // Invoice facts strip
+    {
+      const cells=[['Invoice No',invoice.invoice_number||''],['Invoice Date',fmtDate(invoice.invoice_date)],['PO No',poNo],['Billing Period',`${fmtDate(invoice.from_date)} to ${fmtDate(invoice.to_date)}`]];
+      const ws=[1.25,0.95,1.1,1.55], tot=ws.reduce((a,b)=>a+b,0), h=40;
+      rbox(ML,y,MW,h); let cx=ML;
+      cells.forEach((c,i)=>{const cw=MW*ws[i]/tot; if(i)hr(cx,y+9,cx,y+h-9,0.6); labl(c[0],cx+12,y+15); const v=String(c[1]||'-'); tcol(v,cx+12,y+30,{size:fitSize(v,cw-20,11,7.5,true),b:true}); cx+=cw;});
+      y+=h+10;
+    }
 
-    // Particulars with colon after every label, as requested.
-    const metaY=sy+18;
-    const labelX=left+17, colonX=left+102, valX=left+112;
-    const meta=[
-      ['1','Period From',`${fmtDate(invoice.from_date)} To ${fmtDate(invoice.to_date)}`],
-      ['2','HSN Code',hsn],
-      ['3','Material',material],
-      ['4','Place of Supply','ITC Ltd - PSPD, Sarapaka (Telangana State)'],
-      ['5','Payment','E-Payment']
-    ];
-    meta.forEach((m,i)=>{
-      const yy=metaY+i*18;
-      text(m[0],left,yy,11);
-      text(m[1],labelX,yy,11);
-      text(':',colonX,yy,11);
-      text(m[2],valX,yy,11);
-    });
+    // Supplier and recipient cards
+    {
+      const cw=(MW-14)/2;
+      const supLines=wrap(String(contractor.address||'').replace(/\s*\n\s*/g,', '),cw-28,8.6,false).slice(0,4);
+      const cusLines=['Unit: Bhadrachalam, Sarapaka','Burgampahad Mandal','Bhadradri Kothagudem District','Telangana - 507128'];
+      const supRows=[['Cell',phone||'-'],['Vendor Code',supplierCode||'-'],['PAN',supplierPan||'-'],['GSTIN',supplierGstin||'-']];
+      const cusRows=[['PAN',customerPan],['GSTIN',customerGstin]];
+      const nameLines=(n)=>wrap(n,cw-28,11,true).slice(0,2);
+      const sn=nameLines(supplierName), cn=nameLines(customerName);
+      const hSup=32+sn.length*13+supLines.length*11+5+supRows.length*12.5+6, hCus=32+cn.length*13+cusLines.length*11+5+cusRows.length*12.5+6;
+      const h=Math.max(hSup,hCus);
+      const card=(x0,title,nl,lines,rows)=>{
+        rbox(x0,y,cw,h); labl(title,x0+14,y+15);
+        let cy=y+32; nl.forEach(l=>{tcol(l,x0+14,cy,{size:11,b:true});cy+=13;});
+        lines.forEach(l=>{tcol(l,x0+14,cy,{size:8.6,color:GRAY});cy+=11;});
+        cy+=5; rows.forEach(r=>{labl(r[0],x0+14,cy);tcol(String(r[1]),x0+14+62,cy,{size:8.8,b:true});cy+=12.5;});
+      };
+      card(ML,'From (Supplier)',sn,supLines,supRows);
+      card(ML+cw+14,'To (Recipient)',cn,cusLines,cusRows);
+      y+=h+10;
+    }
 
-    // Keep the reference on one line and the direct-supply line immediately below it.
-    const refY=metaY+5*18+2;
-    const refText=`Ref: Agreement No: PO No: ${poNo}`;
-    text(refText,PW/2,refY,fitSize(refText,width-40,11,9,false),true,'center');
-    text('Direct supply to ITC Ltd PSPD Sarapaka (Telangana State)',PW/2,refY+20,11,true,'center');
+    // Supply details (compact strip + reference lines)
+    {
+      const cells=[['HSN Code',hsn],['Material',material],['Place of Supply','ITC Ltd - PSPD, Sarapaka (Telangana State)'],['Payment','E-Payment']];
+      const ws=[0.8,1.4,2.2,0.85], tot=ws.reduce((a,b)=>a+b,0), h=40;
+      rbox(ML,y,MW,h); let cx=ML;
+      cells.forEach((c,i)=>{const cw=MW*ws[i]/tot; if(i)hr(cx,y+9,cx,y+h-9,0.6); labl(c[0],cx+12,y+15); const v=String(c[1]||'-'); tcol(v,cx+12,y+30,{size:fitSize(v,cw-20,10,6.8,true),b:true}); cx+=cw;});
+      y+=h+15;
+      const refText='Ref: Agreement No: PO No: '+poNo;
+      tcol(refText,PW/2,y,{size:fitSize(refText,MW-40,10,8,true),b:true,align:'center'});
+      tcol('Direct supply to ITC Ltd PSPD Sarapaka (Telangana State)',PW/2,y+13,{size:9,b:true,align:'center'});
+      y+=25;
+    }
 
-    // First table. Total Qty / quantity / UOM are centered.
-    const tableTop=refY+34, headerH=21, rowH=18;
-    // Column proportions match the 34/2026-27 reference invoice.
-    const cols=[
-      left,
-      left+width*0.115,
-      left+width*0.275,
-      left+width*0.505,
-      left+width*0.700,
-      left+width*0.845,
-      right
-    ];
-    rect(left,tableTop,width,headerH,0.8);
-    for(let i=1;i<cols.length-1;i++)line(cols[i],tableTop,cols[i],tableTop+headerH,0.8);
-    ['S.No','Date','WC Number','Truck Number','Qty','UOM'].forEach((v,i)=>center(v,cols[i],cols[i+1],tableTop+14,10,true));
-    let rowY=tableTop+headerH;
+    // Weighment table (repeats its header on every page)
+    const t1=[ML,ML+MW*0.09,ML+MW*0.26,ML+MW*0.52,ML+MW*0.77,MR];
+    const rowH=17, headH=21;
+    const drawT1Head=()=>{
+      labl('Weighment details',ML,y+2); y+=6;
+      sbox(ML,y,MW,headH,0.9); for(let i=1;i<t1.length-1;i++)hr(t1[i],y,t1[i],y+headH,0.6);
+      ['S.No','Date','WC Number','Truck Number','Qty (MT)'].forEach((v,i)=>tcol(v,(t1[i]+t1[i+1])/2,y+14.5,{size:8.5,b:true,align:'center'}));
+      y+=headH;
+    };
+    ensure(8+headH+rowH*2+10); drawT1Head();
     enriched.forEach((x,i)=>{
-      rect(left,rowY,width,rowH,0.8);
-      for(let c=1;c<cols.length-1;c++)line(cols[c],rowY,cols[c],rowY+rowH,0.8);
-      center(String(i+1),cols[0],cols[1],rowY+rowH/2+4,10);
-      center(fmtDate(x.wc_date||x.load?.load_date||invoice.from_date),cols[1],cols[2],rowY+rowH/2+4,9.5);
-      center(x.wc_number||x.weighment_card_number||'',cols[2],cols[3],rowY+rowH/2+4,9.5);
-      center(String(x.vehicle_number||x.load?.vehicle_master?.vehicle_number||'').toUpperCase(),cols[3],cols[4],rowY+rowH/2+4,10);
-      center(qty3(x.approved_qty),cols[4],cols[5],rowY+rowH/2+4,10);
-      center('MT',cols[5],cols[6],rowY+rowH/2+4,10);
-      rowY+=rowH;
+      ensure(rowH,drawT1Head);
+      sbox(ML,y,MW,rowH,0.6); for(let c=1;c<t1.length-1;c++)hr(t1[c],y,t1[c],y+rowH,0.6);
+      const my=y+rowH/2+3.4;
+      tcol(String(i+1),(t1[0]+t1[1])/2,my,{size:9,align:'center'});
+      tcol(fmtDate(x.wc_date||x.load?.load_date||invoice.from_date),(t1[1]+t1[2])/2,my,{size:9,align:'center'});
+      tcol(x.wc_number||x.weighment_card_number||'',(t1[2]+t1[3])/2,my,{size:9,align:'center'});
+      tcol(String(x.vehicle_number||x.load?.vehicle_master?.vehicle_number||'').toUpperCase(),(t1[3]+t1[4])/2,my,{size:9,align:'center'});
+      tcol(qty3(x.approved_qty),t1[5]-10,my,{size:9,align:'right'});
+      y+=rowH;
     });
-    rect(left,rowY,width,rowH,0.8);
-    line(cols[4],rowY,cols[4],rowY+rowH,0.8);
-    line(cols[5],rowY,cols[5],rowY+rowH,0.8);
-    center('Total Qty',cols[0],cols[4],rowY+rowH/2+4,10,true);
-    center(qty3(invoice.total_qty),cols[4],cols[5],rowY+rowH/2+4,10,true);
-    center('MT',cols[5],cols[6],rowY+rowH/2+4,10,true);
-    rowY+=rowH+9;
+    ensure(rowH,drawT1Head);
+    sbox(ML,y,MW,rowH,0.9); hr(t1[4],y,t1[4],y+rowH,0.6);
+    tcol('Total Qty',t1[4]-10,y+rowH/2+3.6,{size:9.5,b:true,align:'right'});
+    tcol(qty3(invoice.total_qty),t1[5]-10,y+rowH/2+3.6,{size:9.5,b:true,align:'right'});
+    y+=rowH+14;
 
-    // Second table: reproduce the 34 reference structure, including merged Quantity cells.
-    // Table 2 column proportions match the 34/2026-27 reference:
-    // Particulars 44.15% | Quantity 18.62% | Rate 18.50% | Amount 18.73%.
-    const sc=[
-      left,
-      left+width*0.4415,
-      left+width*0.6277,
-      left+width*0.8126,
-      right
-    ];
-    const h=21, rh=18;
-    // Build the invoice rows before calculating the table height.
-    // (The previous version referenced rows before initialization.)
+    // Charges table
     const materialRate=num(enriched[0]?.wood_rate||po.wood_rate||0);
     const handlingRate=num(enriched[0]?.handling_rate||po.handling_other_rate||0);
     const materialValue=num(invoice.material_value), handlingValue=num(invoice.handling_value);
@@ -1478,57 +1522,36 @@ async function printMaterialInvoice(id){
       ['Total',qty3(invoice.total_qty),moneyPlain(materialRate+handlingRate),moneyPlain(gross)],
       ['Deduction','','','-'],
       ['Gross Amount','','',moneyPlain(gross)],
-      ['SGST','','9%',moneyPlain(tax/2)],
-      ['CGST','','9%',moneyPlain(tax/2)],
+      ...(interStateBill
+        ?[['IGST','','18%',moneyPlain(tax)]]
+        :[['SGST','','9%',moneyPlain(tax/2)],['CGST','','9%',moneyPlain(tax/2)]]),
       ['Total Tax Amount','','',moneyPlain(tax)],
       ['Total Invoice Value','','',moneyPlain(invoice.invoice_total)]
     ];
-    const totalBlockH=h+rh*rows.length;
-    rect(left,rowY,width,totalBlockH,0.8);
-    // vertical boundaries
-    line(sc[1],rowY,sc[1],rowY+totalBlockH,0.8);
-    line(sc[2],rowY,sc[2],rowY+totalBlockH,0.8);
-    // Header
-    line(left,rowY+h,right,rowY+h,0.8);
-    center('Particulars',sc[0],sc[1],rowY+17,11,true);
-    center('Quantity',sc[1],sc[2],rowY+17,11,true);
-    center('Rate',sc[2],sc[3],rowY+17,11,true);
-    center('Amount',sc[3],sc[4],rowY+17,11,true);
-    // Vertical boundaries, including the required Rate/Amount separator.
-    line(sc[3],rowY,sc[3],rowY+totalBlockH,0.8);
+    const sc=[ML,ML+MW*0.46,ML+MW*0.62,ML+MW*0.80,MR];
+    const h2=21, rh=17, blockH=h2+rh*rows.length;
+    ensure(blockH+140);     // keep charges, words and signature together
+    labl('Invoice value',ML,y+2); y+=6;
+    const top=y;
+    sbox(ML,top,MW,blockH,0.9);
+    hr(sc[1],top,sc[1],top+blockH,0.6); hr(sc[2],top,sc[2],top+blockH,0.6); hr(sc[3],top,sc[3],top+blockH,0.6);
+    hr(ML,top+h2,MR,top+h2,0.9);
+    ['Particulars','Quantity','Rate','Amount (Rs.)'].forEach((v,i)=>tcol(v,(sc[i]+sc[i+1])/2,top+14,{size:9,b:true,align:'center'}));
+    const boldRows=['Total','Gross Amount','Total Tax Amount','Total Invoice Value'];
+    rows.forEach((r,i)=>{
+      const ry=top+h2+i*rh, bold=boldRows.includes(r[0]);
+      if(i>=1){ if(i<=2){hr(ML,ry,sc[1],ry,0.6);hr(sc[2],ry,MR,ry,0.6);} else hr(ML,ry,MR,ry,r[0]==='Total Invoice Value'?1.4:0.6); }
+      const my=ry+rh/2+3.6;
+      tcol(r[0],ML+8,my,{size:fitSize(r[0],(sc[1]-sc[0])-16,9.5,7.5,bold),b:bold});
+      if(i>=3&&r[1])tcol(r[1],(sc[1]+sc[2])/2,my,{size:9.5,b:bold,align:'center'});
+      if(r[2])tcol(r[2],(sc[2]+sc[3])/2,my,{size:9.5,b:bold,align:'center'});
+      tcol(r[3],sc[4]-8,my,{size:9.5,b:bold,align:'right'});
+    });
+    // one merged Quantity cell across Material + Handling + FSC rows
+    tcol(qty3(invoice.total_qty),(sc[1]+sc[2])/2,top+h2+rh*1.5+3.6,{size:9.5,align:'center'});
+    y=top+blockH+20;
 
-    // First 3 rows: Quantity is one vertically merged cell, exactly as in the base design.
-    let y=rowY+h;
-    for(let i=0;i<rows.length;i++){
-      const rhh=rh;
-      // Do NOT draw the horizontal divider through the merged Quantity cell
-      // for the first three charge rows.
-      if(i===0){
-        line(left,y,sc[1],y,0.8);
-        line(sc[2],y,right,y,0.8);
-      }else if(i===1){
-        line(left,y,sc[1],y,0.8);
-        line(sc[2],y,right,y,0.8);
-      }else if(i===2){
-        // FSC Premium is part of the same vertically merged Quantity cell.
-        // Keep the horizontal divider out of the Quantity column.
-        line(left,y,sc[1],y,0.8);
-        line(sc[2],y,right,y,0.8);
-      }else{
-        line(left,y,right,y,0.8);
-      }
-      const bold=[3,5,8,9].includes(i);
-      const pSize=fitSize(rows[i][0],(sc[1]-sc[0])-8,11,8.5,bold);
-      center(rows[i][0],sc[0],sc[1],y+13,pSize,bold);
-      if(i>=3)center(rows[i][1],sc[1],sc[2],y+13,11,bold);
-      center(rows[i][2],sc[2],sc[3],y+13,11,bold);
-      center(rows[i][3],sc[3],sc[4],y+13,11,bold);
-      y+=rhh;
-    }
-    // One merged Quantity value centered vertically over Material + Handling + FSC rows.
-    center(qty3(invoice.total_qty),sc[1],sc[2],rowY+h+rh*1.5+1,11,false);
-
-    // Words and signature, left aligned.
+    // Amount in words
     const qtyWords=n=>{
       const s=num(n).toFixed(3),[a,b]=s.split('.');
       const base=numberWordsIndian(Number(a)).replace(/ Rupees Only$/i,'');
@@ -1542,17 +1565,18 @@ async function printMaterialInvoice(id){
       else s+=' RUPEES ONLY';
       return s;
     };
-    rowY=y+28;
-    text('Qty :',left,rowY,11,false,'left');
-    text(qtyWords(invoice.total_qty),left+44,rowY,11,false,'left');
-    rowY+=20;
-    text('Amount :',left,rowY,11,false,'left');
-    const aw=wrap(amountWords(invoice.invoice_total),right-(left+62),11,false);
-    aw.forEach((ln,i)=>text(ln,left+62,rowY+i*13,11,false,'left'));
-    rowY+=aw.length*13+22;
-    text('Yours faithfully',left,rowY,11,false,'left');
-    rowY+=34;
-    text(`For ${supplierName}`,left,rowY,11,true,'left');
+    labl('Quantity',ML,y); tcol(qtyWords(invoice.total_qty),ML+66,y,{size:9.5});
+    y+=16;
+    labl('Amount',ML,y);
+    const aw=wrap(amountWords(invoice.invoice_total),MW-66,9.5,false);
+    aw.forEach((ln,i)=>tcol(ln,ML+66,y+i*13,{size:9.5}));
+    y+=aw.length*13+16;
+
+    // Signature
+    tcol('Yours faithfully',ML,y,{size:9.5});
+    tcol(`For ${supplierName}`,MR,y,{size:fitSize(`For ${supplierName}`,300,10,7,true),b:true,align:'right'});
+    hr(MR-170,y+36,MR,y+36,0.8);
+    tcol('Authorised Signatory',MR,y+48,{size:8,color:GRAY,align:'right'});
 
     const filename=`${wmContractorPrefix()}_${wmFileSafe(invoice.invoice_number||id)}_${wmFileSafe(wmFinancialYear(invoice.invoice_date))}_${wmBillPeriodLabel(invoice.from_date,invoice.to_date)}.pdf`;
     doc.save(filename);
@@ -1697,8 +1721,7 @@ function changeContractor(){state.selectedContractor=null;sessionStorage.removeI
 function showRegistration(){state.page='registration';render()}
 async function logout(){await sb.auth.signOut();state.session=null;state.selectedContractor=null;state.page='contractors';render()}
 async function login(){const r=await sb.auth.signInWithPassword({email:$('email').value.trim(),password:$('password').value});if(r.error)$('authmsg').innerHTML=`<div class="notice error">${esc(r.error.message)}</div>`}
-async function signup(){const r=await sb.auth.signUp({email:$('email').value.trim(),password:$('password').value});$('authmsg').innerHTML=`<div class="notice ${r.error?'error':'success'}">${esc(r.error?.message||'Account created. Check email if confirmation is enabled.')}</div>`}
-function loginPage(){return `<div class="login"><div class="loginbox"><h1>🌲 WoodMaster</h1><div class="sub">Transport agency operations, load, documents, ITC, freight and billing.</div><div class="field"><label>Email</label><input id="email" type="email"></div><div class="field" style="margin-top:12px"><label>Password</label><input id="password" type="password"></div><div class="actions"><button class="btn primary" onclick="login()">Sign in</button><button class="btn secondary" onclick="signup()">Create account</button></div><div id="authmsg"></div></div></div>`}
+function loginPage(){return `<div class="login"><div class="loginbox"><h1>🌲 WoodMaster</h1><div class="sub">Transport agency operations, load, documents, ITC, freight and billing.</div><div class="field"><label>Email</label><input id="email" type="email"></div><div class="field" style="margin-top:12px"><label>Password</label><input id="password" type="password"></div><div class="actions"><button class="btn primary" onclick="login()">Sign in</button></div><div id="authmsg"></div></div></div>`}
 async function proceedReceiptToBilling(){
   const receiptId=state.activeReceiptId||localStorage.getItem('wm360:activeReceipt')||'';
   if(!receiptId)return alert('No GR receipt is selected. Return to reconciliation and select a receipt.');
@@ -1950,6 +1973,20 @@ async function wmSavePayment(ev,kind){
  const payload={contractor_id:active().id,load_id:loadId,transaction_type:kind,amount:num(fd.get('amount')),payment_date:fd.get('payment_date'),paid_by:fd.get('paid_by'),notes:fd.get('notes')||null};
  const table=kind==='CONTRACTOR_RECOVERY'?'contractor_freight_recoveries':'transportation_payment_transactions';
  if(kind==='CONTRACTOR_RECOVERY'){payload.received_date=payload.payment_date;payload.received_by=payload.paid_by;delete payload.payment_date;delete payload.paid_by;payload.dc_number=loadId?(state.loads.find(x=>x.id===loadId)?.dc_number||null):null;delete payload.transaction_type;}
+ if(!(payload.amount>0))return alert('Amount must be greater than zero.');
+ if(kind!=='CONTRACTOR_RECOVERY'){
+  if(!loadId)return alert('Select a load.');
+  let limit=0;
+  if(kind==='OS_COMMISSION'){limit=300}
+  else{const fr=await sb.from('freight_settlements').select('net_amount').eq('load_id',loadId).maybeSingle();
+   if(fr.error)return alert('Could not read the Final Freight Letter: '+fr.error.message);
+   if(!fr.data)return alert('No saved Final Freight Letter for this load. Generate it before recording payments.');
+   limit=num(fr.data.net_amount)}
+  const pr=await sb.from('transportation_payment_transactions').select('amount').eq('load_id',loadId).eq('transaction_type',kind).eq('contractor_id',active().id);
+  if(pr.error)return alert('Could not read existing payments: '+pr.error.message);
+  const paid=(pr.data||[]).reduce((n,t)=>n+num(t.amount),0),bal=Math.round((limit-paid)*100)/100;
+  if(payload.amount>bal+0.005)return alert(`Amount exceeds the outstanding balance.\n\nDue: ${money(limit)}\nAlready recorded: ${money(paid)}\nMaximum you can record now: ${money(Math.max(0,bal))}`);
+ }
  const r=await sb.from(table).insert(payload);if(r.error){alert('Could not save transaction. Apply the Transportation Payments SQL migration first. Details: '+r.error.message);return}
  $('wmPayModalRoot').innerHTML='';await render();
 }
@@ -1957,6 +1994,7 @@ async function wmSavePayment(ev,kind){
 async function render(){const app=$('app');if(!state.session){app.innerHTML=loginPage();return}try{if(!state.contractors.length)await refreshContractors();if(state.page==='contractors'){app.innerHTML=shell(contractors());return}if(state.page==='appsheetimport'){state.page='dashboard';}if(state.page==='registration'){app.innerHTML=shell(registrationPage());return}if(!active()){const saved=sessionStorage.getItem('wm360:contractor');if(saved)state.selectedContractor=state.contractors.find(x=>x.id===saved)||null}if(!active()){state.page='contractors';app.innerHTML=shell(contractors());return}await refreshMasters();if(['dashboard','loads','loaddetail','itc','itcdetail','billing','grreconciliation','freight','freightdetail','payments'].includes(state.page)||state.page==='newload'||state.page==='editload')await refreshLoads();let body='';if(state.page==='dashboard')body=await dashboard();else if(state.page==='loads')body=await loadsPage();else if(state.page==='newload')body=await newLoad();else if(state.page==='editload')body=await newLoad(state.editLoad);else if(state.page==='loaddetail')body=await loadDetailPage();else if(state.page==='masters')body=masters();else if(state.page==='itc')body=await itcPage();else if(state.page==='itcdetail')body=await itcDetailPage();else if(state.page==='freight')body=await freightPage();else if(state.page==='freightdetail')body=await freightDetailPage();else if(state.page==='payments')body=await transportationPaymentsPage();else if(state.page==='billing')body=await billingPage();else if(state.page==='grreconciliation')body=await grReconciliationPage();else if(state.page==='amc')body=amcPage();else if(state.page==='documents')body=documentsPage();else body=dashboard();app.innerHTML=shell(body);if(state.page==='billing')refreshAmcNumberPreview();if(state.page==='newload'||state.page==='editload'){bindNewLoad();onPO();calcNet();toggleAdvanceOther()}if(state.page==='itcdetail')bindItcForm();if(state.page==='freightdetail'){bindFreightForm(state.selectedLoad?.id)}if(state.page==='registration'){}if(state.page==='contractors'){}if(state.page==='masters'){if($('defaultCustomer'))$('defaultCustomer').value=active().default_customer_id||'';if($('mCustomer'))$('mCustomer').value=active().default_customer_id||''}}catch(e){app.innerHTML=shell(`<h1>Error</h1><div class="notice error">${esc(e.message||e)}</div><button class="btn secondary" onclick="go('contractors')">Return to Contractors</button>`)} }
 // Wire GST registration after render through delegated listener.
 document.addEventListener('change',e=>{if(e.target.id==='gstFile')extractGST(e)});
-sb.auth.onAuthStateChange((_e,s)=>{state.session=s;if(!s){state.selectedContractor=null;state.page='contractors'}render()});
-sb.auth.getSession().then(({data})=>{state.session=data.session;const saved=sessionStorage.getItem('wm360:contractor');if(saved)state.selectedContractor=state.contractors.find(x=>x.id===saved)||null;render()});
+async function loadAdminFlag(){try{const r=await sb.rpc('is_admin');state.isAdmin=!r.error&&r.data===true}catch(e){state.isAdmin=false}}
+sb.auth.onAuthStateChange((_e,s)=>{state.session=s;state.isAdmin=false;if(!s){state.selectedContractor=null;state.page='contractors';render()}else{loadAdminFlag().then(render)}});
+sb.auth.getSession().then(async({data})=>{state.session=data.session;if(data.session)await loadAdminFlag();const saved=sessionStorage.getItem('wm360:contractor');if(saved)state.selectedContractor=state.contractors.find(x=>x.id===saved)||null;render()});
 </script></body></html>
