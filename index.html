@@ -1431,63 +1431,45 @@ async function printMaterialInvoice(id){
     const drawItemLine=(line,x,y)=>{let cx=x;line.forEach(it=>{const lb=it[0]+':';tcol(lb,cx,y,{color:GRAY});cx+=tw(lb)+4;const v=String(it[1]||'-');tcol(v,cx,y,{b:true});cx+=tw(v,true)+16;});};
 
     const drawHeader=(first)=>{
-      if(first){
-        tcol('TAX INVOICE',PW/2,52,{size:20,b:true,align:'center'});
-        tcol(interStateBill?'Inter-state supply (IGST)':'Intra-state supply (CGST + SGST)',PW/2,69,{color:GRAY,align:'center'});
-        hr(ML,77,MR,77,1.8); return 90;
-      }
+      if(first){tcol('TAX INVOICE',PW/2,50,{size:16,b:true,align:'center'});return 70;}
       tcol('TAX INVOICE (contd.)',PW/2,50,{size:14,b:true,align:'center'});
-      tcol('Invoice No: '+(invoice.invoice_number||''),PW/2,65,{color:GRAY,align:'center'});
-      hr(ML,72,MR,72,1.2); return 86;
+      tcol('Tax Invoice NO: '+(invoice.invoice_number||''),PW/2,66,{align:'center'});
+      return 84;
     };
     const nL=(enriched||[]).length;
-    const SP=nL<=2?12:nL<=4?10:8;           // gap between sections
-    const rowH=nL<=2?18:nL<=4?17:16, headH=rowH+4;
+    const SP=nL<=2?14:nL<=4?10:7;           // gap between sections (tighter when there are many loads)
+    const rowH=nL<=2?19:nL<=4?17:16, headH=rowH+4;
     let y=drawHeader(true);
     const ensure=(h,redraw)=>{if(y+h>PAGE_BOTTOM){doc.addPage();y=drawHeader(false);if(redraw)redraw();return true}return false;};
 
-    // Invoice facts strip (plain square box, label above value)
+    // Tax Invoice NO / Date line
+    tcol('Tax Invoice NO:',ML,y+4,{b:true}); tcol(String(invoice.invoice_number||''),ML+112,y+4,{b:true});
+    tcol('Date:',MR-120,y+4,{b:true}); tcol(fmtDate(invoice.invoice_date),MR,y+4,{b:true,align:'right'});
+    y+=4+SP+10;
+
+    // To (recipient) | From (supplier) in two square boxes
     {
-      const cells=[['Invoice No',invoice.invoice_number||''],['Invoice Date',fmtDate(invoice.invoice_date)],['PO No',poNo],['Billing Period',`${fmtDate(invoice.from_date)} to ${fmtDate(invoice.to_date)}`]];
-      const ws=[1.2,0.95,1.05,1.75], tot=ws.reduce((a,b)=>a+b,0), h=40;
-      sbox(ML,y,MW,h,0.9); let cx=ML;
-      cells.forEach((c,i)=>{const cw=MW*ws[i]/tot; if(i)hr(cx,y,cx,y+h,0.6); tcol(c[0],cx+10,y+16,{color:GRAY}); tcol(String(c[1]||'-'),cx+10,y+32,{b:true}); cx+=cw;});
-      y+=h+SP;
+      const LH=14, cw=(MW-14)/2, colW=cw-20, xTo=ML+10, xFrom=ML+cw+14+10;
+      const toLines=['Unit: Bhadrachalam','Sarapaka','Burgampahad Mandal','Bhadradri Kothagudem District','Telangana - 507128','PAN No: '+customerPan,'GST NO: '+customerGstin];
+      const fromLines=[...wrap(String(contractor.address||'').replace(/\s*\n\s*/g,', '),colW,F,false),'Cell : '+(phone||'-'),'Vendor Code: '+(supplierCode||'-'),'PAN NO: '+(supplierPan||'-'),'GST NO: '+(supplierGstin||'-')];
+      const tn=wrap(customerName,colW,F,true), fn=wrap(supplierName,colW,F,true);
+      const rowsTo=1+tn.length+toLines.length, rowsFrom=1+fn.length+fromLines.length;
+      const h=Math.max(rowsTo,rowsFrom)*LH+4+14;
+      sbox(ML,y,cw,h,0.9); sbox(ML+cw+14,y,cw,h,0.9);
+      let ty=y+17, fy=y+17;
+      tcol('To',xTo,ty); tcol('From',xFrom,fy); ty+=LH+4; fy+=LH+4;
+      tn.forEach(l=>{tcol(l,xTo,ty,{b:true});ty+=LH;}); toLines.forEach(l=>{tcol(l,xTo,ty);ty+=LH;});
+      fn.forEach(l=>{tcol(l,xFrom,fy,{b:true});fy+=LH;}); fromLines.forEach(l=>{tcol(l,xFrom,fy);fy+=LH;});
+      y+=h+SP+11;
     }
 
-    // Supplier | Recipient : one box, two columns, one fact per line
+    // Numbered supply details
     {
-      const lw=MW*0.52, rw=MW-lw, LH=14;
-      const supLines=wrap(String(contractor.address||'').replace(/\s*\n\s*/g,', '),lw-24,F,false).slice(0,4);
-      const cusLines=['Unit: Bhadrachalam, Sarapaka,','Burgampahad Mandal,','Bhadradri Kothagudem Dt, Telangana - 507128'];
-      const sn=wrap(supplierName,lw-24,F,true).slice(0,2), cn=wrap(customerName,rw-24,F,true).slice(0,2);
-      const supFacts=[['Cell',phone],['Vendor Code',supplierCode],['PAN',supplierPan],['GSTIN',supplierGstin]];
-      const cusFacts=[['PAN',customerPan],['GSTIN',customerGstin]];
-      const supH=sn.length*LH+supLines.length*LH+6+2*LH, cusH=cn.length*LH+cusLines.length*LH+6+cusFacts.length*LH;
-      const h=26+Math.max(supH,cusH)+6;
-      sbox(ML,y,MW,h,0.9); hr(ML+lw,y,ML+lw,y+h,0.6);
-      tcol('From (Supplier)',ML+10,y+16,{color:GRAY}); tcol('To (Recipient)',ML+lw+10,y+16,{color:GRAY});
-      let cy=y+32; sn.forEach(l=>{tcol(l,ML+10,cy,{b:true});cy+=LH;}); supLines.forEach(l=>{tcol(l,ML+10,cy);cy+=LH;}); cy+=6;
-      // supplier facts in a fixed 2 x 2 grid
-      const gx=ML+10, gx2=ML+10+(lw-24)*0.42;
-      [[supFacts[0],supFacts[1]],[supFacts[2],supFacts[3]]].forEach(r=>{r.forEach((f,k)=>{const x0=k?gx2:gx;tcol(f[0]+':',x0,cy,{color:GRAY});tcol(String(f[1]||'-'),x0+tw(f[0]+':')+4,cy,{b:true});});cy+=LH;});
-      let ry=y+32; cn.forEach(l=>{tcol(l,ML+lw+10,ry,{b:true});ry+=LH;}); cusLines.forEach(l=>{tcol(l,ML+lw+10,ry);ry+=LH;}); ry+=6;
-      cusFacts.forEach(f=>{tcol(f[0]+':',ML+lw+10,ry,{color:GRAY});tcol(String(f[1]||'-'),ML+lw+10+tw(f[0]+':')+4,ry,{b:true});ry+=LH;});
-      y+=h+SP;
-    }
-
-    // Supply details + reference
-    {
-      const refText='Ref: Agreement No: PO No: '+poNo;
-      const h=8+2*16+6+2*14+8;
-      sbox(ML,y,MW,h,0.9);
-      const f=(l,v,x0,yy)=>{tcol(l+':',x0,yy,{color:GRAY});tcol(String(v||'-'),x0+tw(l+':')+4,yy,{b:true});};
-      f('HSN Code',hsn,ML+10,y+19); f('Material',material,ML+150,y+19); f('Payment','E-Payment',ML+MW-130,y+19);
-      f('Place of Supply','ITC Ltd - PSPD, Sarapaka (Telangana State)',ML+10,y+35);
-      hr(ML,y+42,MR,y+42,0.6);
-      tcol(refText,PW/2,y+58,{b:true,align:'center'});
-      tcol('Direct supply to ITC Ltd PSPD Sarapaka (Telangana State)',PW/2,y+72,{b:true,align:'center'});
-      y+=h+SP;
+      const items=[['Period From',`${fmtDate(invoice.from_date)} To ${fmtDate(invoice.to_date)}`],['HSN Code',hsn],['Material',material],['Place of Supply','ITC Ltd - PSPD, Sarapaka (Telangana State)'],['Payment','E-Payment']];
+      items.forEach((it,i)=>{tcol(String(i+1),ML,y);tcol(it[0],ML+16,y);tcol(': '+it[1],ML+112,y);y+=15;});
+      y+=SP-2;
+      tcol('Ref: Agreement No: PO No: '+poNo,PW/2,y,{b:true,align:'center'}); y+=16;
+      tcol('Direct supply to ITC Ltd PSPD Sarapaka (Telangana State)',PW/2,y,{b:true,align:'center'}); y+=SP+8;
     }
 
     // Weighment table (header repeats on every page)
@@ -1555,7 +1537,7 @@ async function printMaterialInvoice(id){
     });
     // one merged Quantity cell across Material + Handling + FSC rows
     tcol(qty3(invoice.total_qty),(sc[1]+sc[2])/2,top+h2+rh*1.5+3.8,{align:'center'});
-    y=top+blockH+SP+4;
+    y=top+blockH+SP+10;
 
     // Amount in words
     const qtyWords=n=>{
@@ -1578,11 +1560,10 @@ async function printMaterialInvoice(id){
     tcol('Amount :',ML,y,{color:GRAY}); aw.forEach((ln,i)=>tcol(ln,ML+72,y+i*13));
     y+=aw.length*13+14;
 
-    // Signature
+    // Closing (same as reference format)
     tcol('Yours faithfully',ML,y);
-    tcol(`For ${supplierName}`,MR,y,{b:true,align:'right'});
-    hr(MR-170,y+32,MR,y+32,0.8);
-    tcol('Authorised Signatory',MR,y+46,{color:GRAY,align:'right'});
+    y+=nL<=4?46:34;
+    tcol(`For ${supplierName}`,ML,y,{b:true});
 
     const filename=`${wmContractorPrefix()}_${wmFileSafe(invoice.invoice_number||id)}_${wmFileSafe(wmFinancialYear(invoice.invoice_date))}_${wmBillPeriodLabel(invoice.from_date,invoice.to_date)}.pdf`;
     doc.save(filename);
