@@ -150,7 +150,7 @@ function contractorContext(){const c=active();return c?`<div class="context">Act
 function saveForm(key,obj){try{localStorage.setItem("wm360:draft:"+key,JSON.stringify({savedAt:Date.now(),data:obj}))}catch{} }
 function loadForm(key){try{const raw=localStorage.getItem("wm360:draft:"+key);if(!raw)return null;const o=JSON.parse(raw);return o?.data||o}catch{return null}}
 function clearForm(key){try{localStorage.removeItem("wm360:draft:"+key)}catch{}}
-function formSnapshot(prefix){const ids=["date","vehicle","driver","gross","tare","po","material","eway","wood","handling","amc","freight","advance","advanceBy","advanceOther"];const o={};ids.forEach(k=>{const e=$(prefix+k);if(e)o[k]=e.value});return o}
+function formSnapshot(prefix){const ids=["date","vehicle","driver","gross","tare","po","material","eway","wood","handling","amc","freight","advance","advanceBy","advanceOther","supplyFrom"];const o={};ids.forEach(k=>{const e=$(prefix+k);if(e)o[k]=e.value});return o}
 function restoreSnapshot(prefix,s){if(!s)return;Object.entries(s).forEach(([k,v])=>{const e=$(prefix+k);if(e&&v!=null)e.value=v});}
 function navButton(p,label,icon){const activePage=state.page===p||(p==='freight'&&state.page==='freightdetail');return `<button class="${activePage?'active':''}" onclick="go('${p}')">${icon||''} ${label}</button>`}
 
@@ -413,10 +413,11 @@ function setLoadsTab(tab){localStorage.setItem('wm360:loadsTab',tab);render()}
 function loadTable(loads){if(!loads.length)return `<div class="card empty">No loads for this contractor.</div>`;return `<div class="tablewrap"><table><thead><tr><th>DC Number</th><th>Serial</th><th>Date</th><th>Vehicle</th><th>Net MT</th><th>Freight Rate</th><th>Advance</th><th>E-way</th><th>Status</th><th>Documents</th></tr></thead><tbody>${loads.map((x,i)=>{const docAction=x.status==='Load Created'?`<button class="btn primary mini" onclick="openDocsModal('${x.id}')">Generate Documents</button>`:`<button class="btn secondary mini" onclick="viewDocuments('${x.id}')">View Documents</button>`;return `<tr><td><button class="btn secondary mini" onclick="loadDetails('${x.id}')">${esc(x.dc_number||'—')}</button></td><td>${i+1}</td><td>${fmtDate(x.load_date)}</td><td>${esc(x.vehicle_master?.vehicle_number||'')}</td><td>${fmt(x.network_net)}</td><td>${money(x.freight_rate)}</td><td>${money(x.advance)}</td><td>${esc(x.eway_bill_no||'')}</td><td><span class="badge">${esc(x.status||'')}</span></td><td>${docAction}</td></tr>`}).join('')}</tbody></table></div>`}
 function loadDetails(id){state.selectedLoad=state.loads.find(x=>x.id===id)||null;state.page='loaddetail';render()}
 async function loadDetailPage(){const x=state.selectedLoad;if(!x)return `<div class="notice error">Load not found.</div>`;return `<div class="back" onclick="go('loads')">← Back to Loads</div><div class="topbar"><div><h1>Load ${esc(x.dc_number||x.load_number)}</h1><div class="sub">Complete load details and document workflow.</div></div><div class="rowactions"><button class="btn primary" onclick="editLoad('${x.id}')">Edit Load</button><button class="btn danger" onclick="deleteLoad('${x.id}')">Delete Load</button></div></div>${loadSummary(x)}<div class="section"><h2>Documents</h2><div class="docgrid"><div class="doccard"><b>LR / DC / FL</b><p class="small">Generate draft operational documents.</p><button class="btn primary mini" onclick="openDocsModal('${x.id}')">Generate Documents</button></div><div class="doccard"><b>Final Weighment</b><p class="small">Enter final weighment and compare against load.</p><button class="btn secondary mini" onclick="startItc('${x.id}')">Open Final Weighment</button></div><div class="doccard"><b>Freight Settlement</b><p class="small">Create final freight letter after ITC card.</p><button class="btn secondary mini" onclick="openFreight('${x.id}')">Open Final Freight Letter</button></div><div class="doccard"><b>Billing</b><p class="small">Receipt and material invoice workflow.</p><button class="btn secondary mini" onclick="go('billing')">Open Billing</button></div></div></div>`}
-function loadSummary(x){const p=x.po_master||{};return `<div class="card"><div class="sectionhead">Load Details</div><div class="formgrid"><div class="field"><label>DC Number</label><input class="readonly" readonly value="${esc(x.dc_number||'')}"/></div><div class="field"><label>Date</label><input class="readonly" readonly value="${fmtDate(x.load_date)}"/></div><div class="field"><label>Vehicle</label><input class="readonly" readonly value="${esc(x.vehicle_master?.vehicle_number||'')}"/></div><div class="field"><label>Driver / Owner</label><input class="readonly" readonly value="${esc(x.vehicle_master?.driver_name||x.vehicle_master?.owner_name||'')}"/></div><div class="field"><label>Gross MT</label><input class="readonly" readonly value="${fmt(x.network_gross)}"/></div><div class="field"><label>Tare MT</label><input class="readonly" readonly value="${fmt(x.network_tare)}"/></div><div class="field"><label>Net MT</label><input class="readonly" readonly value="${fmt(x.network_net)}"/></div><div class="field"><label>PO</label><input class="readonly" readonly value="${esc(poLabel(p))}"/></div><div class="field"><label>Material</label><input class="readonly" readonly value="${esc(x.species_name||p.species_name||'')}"/></div><div class="field"><label>E-way Bill</label><input class="readonly" readonly value="${esc(x.eway_bill_no||'')}"/></div><div class="field"><label>Wood Rate / MT</label><input class="readonly" readonly value="${num(p.wood_rate||x.wood_rate)}"/></div><div class="field"><label>Handling & Other / MT</label><input class="readonly" readonly value="${num(p.handling_other_rate||x.handling_other_rate)}"/></div><div class="field"><label>AMC / MT</label><input class="readonly" readonly value="${num(p.amc_rate||x.amc_rate)}"/></div><div class="field"><label>Freight Rate / MT</label><input class="readonly" readonly value="${num(x.freight_rate)}"/></div><div class="field"><label>Advance</label><input class="readonly" readonly value="${money(x.advance)}"/></div><div class="field"><label>Advance Given By</label><input class="readonly" readonly value="${esc(x.advance_given_by||'')}"/></div></div></div>`}
-function newLoad(editId=null){const x=editId?state.loads.find(v=>v.id===editId):null;const savedDraft=loadForm('newload')||{};const d=editId?Promise.resolve(''):nextDc(savedDraft.date||isoToday());return d.then(dc=>{const s=savedDraft;const y=x||{};const p=x?.po_master||{};return `<div class="context">Active Contractor: <b>${esc(active()?.contractor_name)}</b> · ${esc(active()?.contractor_code||'')}</div><div class="topbar"><div><h1>${x?'Edit Load':'New Load'}</h1><div class="sub">${x?'Update existing load details.':'Network weighbridge slip has already been received. Start the process here.'}</div></div><div class="card" style="min-width:290px"><div class="field"><label>DC Number</label><input id="dcNumber" class="readonly" readonly value="${esc(x?.dc_number||dc)}"><div class="small">Preview only. The number is reserved when you click Create Load.</div></div></div></div><div class="notice">No Network Receipt Number is required. The network weighment is created automatically with this Load.</div><div class="form"><div class="sectionhead">Load Details</div><div class="formgrid"><div class="field"><label>Date *</label><input id="date" type="date" value="${esc(x?.load_date||s?.date||isoToday())}" required onchange="refreshDcPreview()"></div><div class="field"><label>Vehicle Number *</label><input id="vehicle" list="vehicleList" value="${esc(x?.vehicle_master?.vehicle_number||s?.vehicle||'')}" placeholder="Enter vehicle number" required oninput="this.value=this.value.toUpperCase()"><datalist id="vehicleList">${state.vehicles.map(v=>`<option value="${esc(v.vehicle_number)}">`).join('')}</datalist></div><div class="field"><label>Driver Name / Owner Name</label><input id="driver" value="${esc(x?.vehicle_master?.driver_name||x?.vehicle_master?.owner_name||s?.driver||'')}"></div><div class="field"><label>Gross Weight (MT) *</label><input id="gross" type="number" step="0.001" value="${x?num(x.network_gross):s?.gross||''}" required></div><div class="field"><label>Tare Weight (MT) *</label><input id="tare" type="number" step="0.001" value="${x?num(x.network_tare):s?.tare||''}" required></div><div class="field"><label>Net Weight (MT)</label><input id="net" class="readonly" readonly value="${x?fmt(x.network_net):''}"></div><div class="field"><label>PO *</label><select id="po" required><option value="">Select PO</option>${state.pos.map(v=>`<option value="${v.id}" ${v.id===(x?.po_id||s?.po)?'selected':''}>${esc(poLabel(v))}</option>`).join('')}</select></div><div class="field"><label>Material</label><input id="material" class="readonly" readonly value="${esc(x?.species_name||p.species_name||'')}"></div><div class="field"><label>E-way Bill Number *</label><div style="display:grid;grid-template-columns:1fr auto;gap:7px"><input id="eway" inputmode="numeric" maxlength="12" value="${esc(x?.eway_bill_no||s?.eway||'')}" placeholder="Enter 12-digit E-way Bill Number" oninput="this.value=this.value.replace(/\D/g,'').slice(0,12); validateEwayField()"><button type="button" class="btn secondary" onclick="document.getElementById('ewayFile').click()">Upload E-way Bill</button></div><input id="ewayFile" type="file" accept="application/pdf,image/*" class="hidden"><div id="ewayStatus" class="small">${state.ewayFiles.__new?`Selected file: ${esc(state.ewayFiles.__new.name)}. Enter the E-way Bill Number manually if extraction is not available.`:'Enter exactly 12 digits. WoodMaster will warn if the E-way Bill Number is invalid.'}</div></div><div class="field"><label>Wood Rate / MT</label><input id="wood" class="readonly" readonly value="${x?num(p.wood_rate||x.wood_rate):''}"></div><div class="field"><label>Handling & Other Charges / MT</label><input id="handling" class="readonly" readonly value="${x?num(p.handling_other_rate||x.handling_other_rate):''}"></div><div class="field"><label>AMC Rate / MT</label><input id="amc" class="readonly" readonly value="${x?num(p.amc_rate||x.amc_rate):''}"></div><div class="field"><label>Freight Rate / MT</label><input id="freight" type="number" step="0.01" value="${x?num(x.freight_rate):s?.freight||''}"></div><div class="field"><label>Advance</label><input id="advance" type="number" step="0.01" value="${x?num(x.advance):s?.advance||0}"></div><div class="field"><label>Advance Given By</label><select id="advanceBy" onchange="toggleAdvanceOther()"><option value="Ramkee" ${(x?.advance_given_by||s?.advanceBy)==='Ramkee'?'selected':''}>Ramkee</option><option value="Venkat" ${((x?.advance_given_by||s?.advanceBy||'Venkat')==='Venkat')?'selected':''}>Venkat</option><option value="Others" ${(x?.advance_given_by||s?.advanceBy)==='Others'?'selected':''}>Others</option></select><input id="advanceOther" class="${(x?.advance_given_by||s?.advanceBy)==='Others'?'':'hidden'}" style="margin-top:7px" placeholder="Enter name" value="${esc(s?.advanceOther||'')}"></div></div><div class="sectionhead">E-way Bill Details <span class="small">(Used for E-way Bill entry and verification)</span></div><div class="formgrid"><div class="field"><label>Customer GSTIN</label><input id="gstin" class="readonly" readonly value="${esc(p.customer_master?.gstin||'')}"></div><div class="field"><label>Material</label><input id="ewayMaterial" class="readonly" readonly value="${esc(p.species_name||'')}"></div><div class="field"><label>Material HSN Code</label><input id="hsn" class="readonly" readonly value="${esc(p.hsn_code||'')}"></div><div class="field"><label>Value 1 — Wood Amount</label><input id="value1" class="readonly" readonly value="₹0.00"></div><div class="field"><label>Value 2 — Handling + 18% GST</label><input id="value2" class="readonly" readonly value="₹0.00"></div><div class="field"><label>Value 3 — Total E-way Value</label><input id="value3" class="readonly" readonly value="₹0.00"></div></div><div class="notice" style="margin-top:12px">Value 1 = Net Weight × Wood Rate. Value 2 = (Net Weight × Handling & Other Charges) + 18% GST. Value 3 = Value 1 + 18% GST on Value 1 + Value 2. AMC is excluded.</div><div class="sticky-actions"><div class="actions"><button class="btn primary" onclick="${x?`updateLoad('${x.id}')`:'createLoad()'}">${x?'Update Load':'Create Load'}</button>${x?`<button class="btn danger" onclick="deleteLoad('${x.id}')">Delete Load</button>`:''}<button class="btn secondary" onclick="${x?`go('loaddetail')`:'cancelNewLoad()'}">Cancel</button></div></div></div>`})}
+function loadSummary(x){const p=x.po_master||{};return `<div class="card"><div class="sectionhead">Load Details</div><div class="formgrid"><div class="field"><label>DC Number</label><input class="readonly" readonly value="${esc(x.dc_number||'')}"/></div><div class="field"><label>Date</label><input class="readonly" readonly value="${fmtDate(x.load_date)}"/></div><div class="field"><label>Vehicle</label><input class="readonly" readonly value="${esc(x.vehicle_master?.vehicle_number||'')}"/></div><div class="field"><label>Driver / Owner</label><input class="readonly" readonly value="${esc(x.vehicle_master?.driver_name||x.vehicle_master?.owner_name||'')}"/></div><div class="field"><label>Gross MT</label><input class="readonly" readonly value="${fmt(x.network_gross)}"/></div><div class="field"><label>Tare MT</label><input class="readonly" readonly value="${fmt(x.network_tare)}"/></div><div class="field"><label>Net MT</label><input class="readonly" readonly value="${fmt(x.network_net)}"/></div><div class="field"><label>PO</label><input class="readonly" readonly value="${esc(poLabel(p))}"/></div><div class="field"><label>Material</label><input class="readonly" readonly value="${esc(x.species_name||p.species_name||'')}"/></div><div class="field"><label>E-way Bill</label><input class="readonly" readonly value="${esc(x.eway_bill_no||'')}"/></div><div class="field"><label>Supplying From</label><input class="readonly" readonly value="${esc(x.supplying_from||'')}"/></div><div class="field"><label>Wood Rate / MT</label><input class="readonly" readonly value="${num(p.wood_rate||x.wood_rate)}"/></div><div class="field"><label>Handling & Other / MT</label><input class="readonly" readonly value="${num(p.handling_other_rate||x.handling_other_rate)}"/></div><div class="field"><label>AMC / MT</label><input class="readonly" readonly value="${num(p.amc_rate||x.amc_rate)}"/></div><div class="field"><label>Freight Rate / MT</label><input class="readonly" readonly value="${num(x.freight_rate)}"/></div><div class="field"><label>Advance</label><input class="readonly" readonly value="${money(x.advance)}"/></div><div class="field"><label>Advance Given By</label><input class="readonly" readonly value="${esc(x.advance_given_by||'')}"/></div></div></div>`}
+function lastSupplyFrom(){const l=(state.loads||[]).find(v=>String(v.supplying_from||'').trim());return l?String(l.supplying_from).trim():''}
+function newLoad(editId=null){const x=editId?state.loads.find(v=>v.id===editId):null;const savedDraft=loadForm('newload')||{};const d=editId?Promise.resolve(''):nextDc(savedDraft.date||isoToday());return d.then(dc=>{const s=savedDraft;const y=x||{};const p=x?.po_master||{};return `<div class="context">Active Contractor: <b>${esc(active()?.contractor_name)}</b> · ${esc(active()?.contractor_code||'')}</div><div class="topbar"><div><h1>${x?'Edit Load':'New Load'}</h1><div class="sub">${x?'Update existing load details.':'Network weighbridge slip has already been received. Start the process here.'}</div></div><div class="card" style="min-width:290px"><div class="field"><label>DC Number</label><input id="dcNumber" class="readonly" readonly value="${esc(x?.dc_number||dc)}"><div class="small">Preview only. The number is reserved when you click Create Load.</div></div></div></div><div class="notice">No Network Receipt Number is required. The network weighment is created automatically with this Load.</div><div class="form"><div class="sectionhead">Load Details</div><div class="formgrid"><div class="field"><label>Date *</label><input id="date" type="date" value="${esc(x?.load_date||s?.date||isoToday())}" required onchange="refreshDcPreview()"></div><div class="field"><label>Vehicle Number *</label><input id="vehicle" list="vehicleList" value="${esc(x?.vehicle_master?.vehicle_number||s?.vehicle||'')}" placeholder="Enter vehicle number" required oninput="this.value=this.value.toUpperCase()"><datalist id="vehicleList">${state.vehicles.map(v=>`<option value="${esc(v.vehicle_number)}">`).join('')}</datalist></div><div class="field"><label>Driver Name / Owner Name</label><input id="driver" value="${esc(x?.vehicle_master?.driver_name||x?.vehicle_master?.owner_name||s?.driver||'')}"></div><div class="field"><label>Gross Weight (MT) *</label><input id="gross" type="number" step="0.001" value="${x?num(x.network_gross):s?.gross||''}" required></div><div class="field"><label>Tare Weight (MT) *</label><input id="tare" type="number" step="0.001" value="${x?num(x.network_tare):s?.tare||''}" required></div><div class="field"><label>Net Weight (MT)</label><input id="net" class="readonly" readonly value="${x?fmt(x.network_net):''}"></div><div class="field"><label>PO *</label><select id="po" required><option value="">Select PO</option>${state.pos.map(v=>`<option value="${v.id}" ${v.id===(x?.po_id||s?.po)?'selected':''}>${esc(poLabel(v))}</option>`).join('')}</select></div><div class="field"><label>Material</label><input id="material" class="readonly" readonly value="${esc(x?.species_name||p.species_name||'')}"></div><div class="field" style="grid-column:1/-1"><label>Supplying From (printed on LR &amp; DC; leave empty to hide)</label><textarea id="supplyFrom" rows="2" placeholder="Village, District, State - PIN">${esc(x?(x.supplying_from||''):(s?.supplyFrom!==undefined?s.supplyFrom:lastSupplyFrom()))}</textarea><div class="small">Filled automatically from your last load for this contractor. Change it here when the supply point changes.</div></div><div class="field"><label>E-way Bill Number *</label><div style="display:grid;grid-template-columns:1fr auto;gap:7px"><input id="eway" inputmode="numeric" maxlength="12" value="${esc(x?.eway_bill_no||s?.eway||'')}" placeholder="Enter 12-digit E-way Bill Number" oninput="this.value=this.value.replace(/\D/g,'').slice(0,12); validateEwayField()"><button type="button" class="btn secondary" onclick="document.getElementById('ewayFile').click()">Upload E-way Bill</button></div><input id="ewayFile" type="file" accept="application/pdf,image/*" class="hidden"><div id="ewayStatus" class="small">${state.ewayFiles.__new?`Selected file: ${esc(state.ewayFiles.__new.name)}. Enter the E-way Bill Number manually if extraction is not available.`:'Enter exactly 12 digits. WoodMaster will warn if the E-way Bill Number is invalid.'}</div></div><div class="field"><label>Wood Rate / MT</label><input id="wood" class="readonly" readonly value="${x?num(p.wood_rate||x.wood_rate):''}"></div><div class="field"><label>Handling & Other Charges / MT</label><input id="handling" class="readonly" readonly value="${x?num(p.handling_other_rate||x.handling_other_rate):''}"></div><div class="field"><label>AMC Rate / MT</label><input id="amc" class="readonly" readonly value="${x?num(p.amc_rate||x.amc_rate):''}"></div><div class="field"><label>Freight Rate / MT</label><input id="freight" type="number" step="0.01" value="${x?num(x.freight_rate):s?.freight||''}"></div><div class="field"><label>Advance</label><input id="advance" type="number" step="0.01" value="${x?num(x.advance):s?.advance||0}"></div><div class="field"><label>Advance Given By</label><select id="advanceBy" onchange="toggleAdvanceOther()"><option value="Ramkee" ${(x?.advance_given_by||s?.advanceBy)==='Ramkee'?'selected':''}>Ramkee</option><option value="Venkat" ${((x?.advance_given_by||s?.advanceBy||'Venkat')==='Venkat')?'selected':''}>Venkat</option><option value="Others" ${(x?.advance_given_by||s?.advanceBy)==='Others'?'selected':''}>Others</option></select><input id="advanceOther" class="${(x?.advance_given_by||s?.advanceBy)==='Others'?'':'hidden'}" style="margin-top:7px" placeholder="Enter name" value="${esc(s?.advanceOther||'')}"></div></div><div class="sectionhead">E-way Bill Details <span class="small">(Used for E-way Bill entry and verification)</span></div><div class="formgrid"><div class="field"><label>Customer GSTIN</label><input id="gstin" class="readonly" readonly value="${esc(p.customer_master?.gstin||'')}"></div><div class="field"><label>Material</label><input id="ewayMaterial" class="readonly" readonly value="${esc(p.species_name||'')}"></div><div class="field"><label>Material HSN Code</label><input id="hsn" class="readonly" readonly value="${esc(p.hsn_code||'')}"></div><div class="field"><label>Value 1 — Wood Amount</label><input id="value1" class="readonly" readonly value="₹0.00"></div><div class="field"><label>Value 2 — Handling + 18% GST</label><input id="value2" class="readonly" readonly value="₹0.00"></div><div class="field"><label>Value 3 — Total E-way Value</label><input id="value3" class="readonly" readonly value="₹0.00"></div></div><div class="notice" style="margin-top:12px">Value 1 = Net Weight × Wood Rate. Value 2 = (Net Weight × Handling & Other Charges) + 18% GST. Value 3 = Value 1 + 18% GST on Value 1 + Value 2. AMC is excluded.</div><div class="sticky-actions"><div class="actions"><button class="btn primary" onclick="${x?`updateLoad('${x.id}')`:'createLoad()'}">${x?'Update Load':'Create Load'}</button>${x?`<button class="btn danger" onclick="deleteLoad('${x.id}')">Delete Load</button>`:''}<button class="btn secondary" onclick="${x?`go('loaddetail')`:'cancelNewLoad()'}">Cancel</button></div></div></div>`})}
 function toggleAdvanceOther(){const v=$("advanceBy")?.value;$("advanceOther")?.classList.toggle('hidden',v!=='Others')}
-function bindNewLoad(){['date','vehicle','driver','gross','tare','po','eway','freight','advance','advanceBy','advanceOther'].forEach(id=>{const e=$(id);if(e)e.addEventListener('input',()=>saveForm('newload',formSnapshot('')))});$('vehicle')?.addEventListener('input',e=>{e.target.value=e.target.value.toUpperCase();saveForm('newload',formSnapshot(''))});$('gross')?.addEventListener('input',calcNet);$('tare')?.addEventListener('input',calcNet);$('po')?.addEventListener('change',onPO);$('eway')?.addEventListener('input',validateEwayField);$('eway')?.addEventListener('blur',validateEwayField);$('ewayFile')?.addEventListener('change',extractEway);calcEwayValues();validateEwayField()}
+function bindNewLoad(){['date','vehicle','driver','gross','tare','po','eway','freight','advance','advanceBy','advanceOther','supplyFrom'].forEach(id=>{const e=$(id);if(e)e.addEventListener('input',()=>saveForm('newload',formSnapshot('')))});$('vehicle')?.addEventListener('input',e=>{e.target.value=e.target.value.toUpperCase();saveForm('newload',formSnapshot(''))});$('gross')?.addEventListener('input',calcNet);$('tare')?.addEventListener('input',calcNet);$('po')?.addEventListener('change',onPO);$('eway')?.addEventListener('input',validateEwayField);$('eway')?.addEventListener('blur',validateEwayField);$('ewayFile')?.addEventListener('change',extractEway);calcEwayValues();validateEwayField()}
 function calcNet(){const g=num($('gross')?.value),t=num($('tare')?.value);if($('net'))$('net').value=g&&t?fmt(Math.max(0,g-t)):'';calcEwayValues();saveForm('newload',formSnapshot(''))}
 function calcEwayValues(){const net=num($('net')?.value),wood=num($('wood')?.value),handling=num($('handling')?.value),v1=net*wood,handlingBase=net*handling,v2=handlingBase*1.18,v3=v1*1.18+v2;if($('value1'))$('value1').value=money(v1);if($('value2'))$('value2').value=money(v2);if($('value3'))$('value3').value=money(v3)}
 function onPO(){const p=state.pos.find(v=>v.id===$('po')?.value);if(!p)return;['material','ewayMaterial'].forEach(id=>{if($(id))$(id).value=p.species_name||''});if($('wood'))$('wood').value=num(p.wood_rate);if($('handling'))$('handling').value=num(p.handling_other_rate);if($('amc'))$('amc').value=num(p.amc_rate);if($('gstin'))$('gstin').value=p.customer_master?.gstin||'';if($('hsn'))$('hsn').value=p.hsn_code||'';calcEwayValues();saveForm('newload',formSnapshot(''))}
@@ -464,6 +465,7 @@ async function createLoad(){
   const result=r.data||{},createdLoad=result.load||result;
   const dc=result.dc_number||createdLoad.dc_number;
   if(!createdLoad.id||!dc)throw new Error('Database did not return the created Load and DC number. Refresh the Loads page before retrying.');
+  {const sf=($('supplyFrom')?.value||'').trim()||null;const ur=await sb.from('loads').update({supplying_from:sf}).eq('id',createdLoad.id).eq('contractor_id',contractor.id);if(ur.error)alert('Load created, but the Supplying From address could not be saved. Run the SQL: alter table public.loads add column if not exists supplying_from text;\n\n'+ur.error.message);}
   if(state.ewayFiles.__new){state.ewayFiles[createdLoad.id]=state.ewayFiles.__new;delete state.ewayFiles.__new;}
   clearForm('newload');alert('Load created successfully. DC Number: '+dc);
   state.page='loads';await refreshLoads();await render();
@@ -472,7 +474,7 @@ async function createLoad(){
   alert('Create Load failed. The database transaction was rolled back; no DC number should have been consumed.\\n\\n'+(e?.message||String(e)));
  }finally{if(btn){btn.disabled=false;btn.textContent=btn.dataset.oldText||'Create Load';}}
 }
-async function updateLoad(id){const err=validateLoad();if(err)return alert(err);const x=state.loads.find(v=>v.id===id);const p=state.pos.find(v=>v.id===$('po').value);const vn=$('vehicle').value.trim().toUpperCase();$('vehicle').value=vn;const v=await ensureVehicle(vn,$('driver').value.trim(),$('tare').value);const ag=$('advanceBy').value==='Others'?$('advanceOther').value.trim():$('advanceBy').value;const row={contractor_id:active().id,load_date:$('date').value,vehicle_id:v.id,po_id:p.id,species_name:p.species_name,network_gross:num($('gross').value),network_tare:num($('tare').value),network_net:num($('gross').value)-num($('tare').value),eway_bill_no:$('eway').value.trim(),freight_rate:num($('freight').value),advance:num($('advance').value),advance_given_by:ag||null,status:x.status||'Load Created'};let r=await sb.from('loads').update(row).eq('id',id).eq('contractor_id',active().id);if(r.error)throw r.error;await sb.from('network_weighments').update({weighment_date:$('date').value,vehicle_id:v.id,gross_weight:num($('gross').value),tare_weight:num($('tare').value),po_id:p.id,eway_bill_no:$('eway').value.trim(),freight_rate:num($('freight').value),advance:num($('advance').value),advance_given_by:ag||null}).eq('id',x.network_weighment_id);clearForm('newload');alert('Load updated successfully.');state.selectedLoad=null;await refreshLoads();state.page='loads';await render()}
+async function updateLoad(id){const err=validateLoad();if(err)return alert(err);const x=state.loads.find(v=>v.id===id);const p=state.pos.find(v=>v.id===$('po').value);const vn=$('vehicle').value.trim().toUpperCase();$('vehicle').value=vn;const v=await ensureVehicle(vn,$('driver').value.trim(),$('tare').value);const ag=$('advanceBy').value==='Others'?$('advanceOther').value.trim():$('advanceBy').value;const row={contractor_id:active().id,load_date:$('date').value,vehicle_id:v.id,po_id:p.id,species_name:p.species_name,network_gross:num($('gross').value),network_tare:num($('tare').value),network_net:num($('gross').value)-num($('tare').value),eway_bill_no:$('eway').value.trim(),freight_rate:num($('freight').value),advance:num($('advance').value),advance_given_by:ag||null,supplying_from:($('supplyFrom')?.value||'').trim()||null,status:x.status||'Load Created'};let r=await sb.from('loads').update(row).eq('id',id).eq('contractor_id',active().id);if(r.error)throw r.error;await sb.from('network_weighments').update({weighment_date:$('date').value,vehicle_id:v.id,gross_weight:num($('gross').value),tare_weight:num($('tare').value),po_id:p.id,eway_bill_no:$('eway').value.trim(),freight_rate:num($('freight').value),advance:num($('advance').value),advance_given_by:ag||null}).eq('id',x.network_weighment_id);clearForm('newload');alert('Load updated successfully.');state.selectedLoad=null;await refreshLoads();state.page='loads';await render()}
 async function deleteLoad(id){if(!confirm('Delete this load? Historical document references may become unavailable. Continue?'))return;const x=state.loads.find(v=>v.id===id);const r=await sb.from('loads').delete().eq('id',id).eq('contractor_id',active().id);if(r.error)return alert(r.error.message);if(x?.network_weighment_id)await sb.from('network_weighments').delete().eq('id',x.network_weighment_id);alert('Load deleted.');state.selectedLoad=null;state.page='loads';await refreshLoads();await render()}
 function editLoad(id){state.page='editload';state.editLoad=id;render()}
 function documentsPage(){const loads=state.loads;return `<div class="context">Documents are generated locally in the browser. If an E-way Bill PDF was uploaded during the current browser session, it can be appended to the package.</div><div class="topbar"><div><h1>Documents</h1><div class="sub">Generate LR, DC and optional FL packages for a load.</div></div></div><div class="tablewrap"><table><thead><tr><th>DC Number</th><th>Vehicle</th><th>Net MT</th><th>E-way</th><th>Documents</th></tr></thead><tbody>${loads.map(x=>`<tr><td>${esc(x.dc_number||'—')}</td><td>${esc(x.vehicle_master?.vehicle_number||'')}</td><td>${fmt(x.network_net)}</td><td>${esc(x.eway_bill_no||'')}</td><td><button class="btn primary mini" onclick="openDocsModal('${x.id}')">Generate</button></td></tr>`).join('')}</tbody></table></div>`}
@@ -555,14 +557,9 @@ async function generatePackage(id){
   const dashLine=(x1,y,x2)=>hl(x1,y,x2,y,K.muted,.7,[1.5,2.5]);
 
   function mHeader(title,sub){
-    set(20,true); const titleW=doc.getTextWidth(safe(title)); const nameW=Math.max(120,MW-titleW-24);
-    const nlines=wrapByWidth(fullContractorName,nameW,14,true).slice(0,2);
-    nlines.forEach((l,i)=>tc(l,ML,48+i*15,{size:14,b:true}));
-    const ay=48+nlines.length*15-2;
-    wrapByWidth(addr,nameW,7.8,false).slice(0,2).forEach((l,i)=>tc(l,ML,ay+i*9.5,{size:7.8,color:K.muted}));
-    tc(title,MR,50,{size:20,b:true,align:'right'});
-    if(sub)tc(sub,MR,66,{size:8,color:K.muted,align:'right'});
-    hl(ML,92,MR,92,K.ink,1.8);
+    tc(title,PW/2,52,{size:20,b:true,align:'center'});
+    if(sub)tc(sub,PW/2,68,{size:8.5,color:K.muted,align:'center'});
+    hl(ML,84,MR,84,K.ink,1.8);
   }
   function mMeta(y,cells){
     const h=46; roundBox(ML,y,MW,h,10,K.white,K.line,1);
@@ -587,6 +584,16 @@ async function generatePackage(id){
     tc('Authorised Signatory',MR,y+13,{size:8,color:K.muted,align:'right'});
   }
 
+  const supplyFromText=String(x.supplying_from||'').trim();
+  function supplyCard(y){
+    if(!supplyFromText)return y;
+    const ls=[];supplyFromText.split(/\r?\n/).forEach(r=>wrapByWidth(r,MW-120,11,false).forEach(q=>ls.push(q)));
+    const h=22+Math.max(1,ls.length)*14+8;
+    roundBox(ML,y,MW,h,10,K.white,K.line,1);
+    tc('Supplying from',ML+14,y+22,{size:11,b:true});
+    ls.forEach((q,i)=>tc(q,ML+120,y+22+i*14,{size:11}));
+    return y+h+14;
+  }
   // -------- LORRY RECEIPT --------
   function addLR(){
     mHeader('LORRY RECEIPT','Consignment note');
@@ -596,7 +603,7 @@ async function generatePackage(id){
     const h=Math.max(partyH(supA,fromRows,fullContractorName,cw),partyH(conA,toRows,customer,cw));
     partyBlock(y,ML,cw,h,'From (Consignor)',fullContractorName,supA,fromRows);
     partyBlock(y,ML+cw+14,cw,h,'To (Consignee)',customer,conA,toRows);
-    y+=h+16;
+    y+=h+14; y=supplyCard(y)+2;
     roundBox(ML,y,MW,66,10,K.white,K.line,1); cardTitle(ML,y,'Consignment details');
     [['PO Number',poNo],['Species',material],['Truck No',vehicle]].forEach((c,i)=>{const cx=ML+14+i*(MW/3);lab(c[0],cx,y+40,{size:6.4});const v=String(c[1]||'-');tc(v,cx,y+55,{size:fitSize(v,MW/3-22,10.5,7.5,true),b:true});});
     y+=66+18;
@@ -621,7 +628,7 @@ async function generatePackage(id){
     const h=Math.max(partyH(supA,supRows,fullContractorName,cw),partyH(conA,conRows,'ITC Limited-PSPD',cw));
     partyBlock(y,ML,cw,h,'Supplier',fullContractorName,supA,supRows);
     partyBlock(y,ML+cw+14,cw,h,'Customer / Consignee','ITC Limited-PSPD',conA,conRows);
-    y+=h+14;
+    y+=h+14; y=supplyCard(y);
     const ph=84; roundBox(ML,y,MW,ph,10,K.white,K.line,1); cardTitle(ML,y,'Place of supply');
     tc('ITC Limited-PSPD',ML+14,y+42,{size:10,b:true});
     wrapByWidth(itcAddress,MW/2-30,8.2,false).slice(0,3).forEach((l,i)=>tc(l,ML+14,y+55+i*11,{size:8.2,color:K.muted}));
@@ -640,6 +647,7 @@ async function generatePackage(id){
     const hh=26, rh=30, totH=28, tableH=hh+rowsData.length*rh+totH, bottom=y+tableH;
     const colX=i=>{let cx=ML;for(let k=0;k<i;k++)cx+=cols[k];return cx};
     roundBox(ML,y,MW,tableH,10,K.white);
+    doc.setFillColor(222,222,222);doc.roundedRect(ML,y,MW,hh+6,4,4,'F');doc.setFillColor(255,255,255);doc.rect(ML+0.5,y+hh,MW-1,6.5,'F');
     hl(ML,y+hh,MR,y+hh,K.ink,1.2);
     hl(ML,bottom-totH,MR,bottom-totH,K.ink,1.2);
     const ncol=cols.length;
@@ -1411,30 +1419,26 @@ async function printMaterialInvoice(id){
     const phone=contractor.phone;
     const supplierCode=contractor.vendor_code;
 
-    // ===== Refined black & white bill layout (laser-printer friendly, multi-page safe) =====
-    const ML=36, MR=PW-36, MW=MR-ML, PAGE_BOTTOM=782, GRAY=[70,70,70];
-    const tcol=(t,x,y,o={})=>{const size=o.size||10,b=!!o.b;doc.setFont('helvetica',b?'bold':'normal');doc.setFontSize(size);const c=o.color||[0,0,0];doc.setTextColor(c[0],c[1],c[2]);doc.text(safe(t),x,y,{align:o.align||'left'});};
-    const labl=(t,x,y)=>tcol(String(t).toUpperCase(),x,y,{size:6.6,b:true,color:GRAY});
+    // ===== Black & white bill layout: minimum font 11 pt, no firm name in the page header, as compact as possible =====
+    const ML=36, MR=PW-36, MW=MR-ML, PAGE_BOTTOM=806, GRAY=[70,70,70], F=11;
+    const tcol=(t,x,y,o={})=>{const size=Math.max(F,o.size||F),b=!!o.b;doc.setFont('helvetica',b?'bold':'normal');doc.setFontSize(size);const c=o.color||[0,0,0];doc.setTextColor(c[0],c[1],c[2]);doc.text(safe(t),x,y,{align:o.align||'left'});};
+    const tw=(t,b=false,size=F)=>{doc.setFont('helvetica',b?'bold':'normal');doc.setFontSize(size);return doc.getTextWidth(safe(t));};
     const rbox=(x,y,w,h,lw=0.9)=>{doc.setLineWidth(lw);doc.setDrawColor(0,0,0);doc.roundedRect(x,y,w,h,4,4,'S');};
     const sbox=(x,y,w,h,lw=0.8)=>{doc.setLineWidth(lw);doc.setDrawColor(0,0,0);doc.rect(x,y,w,h,'S');};
     const hr=(x1,y1,x2,y2,lw=0.6)=>{doc.setLineWidth(lw);doc.setDrawColor(0,0,0);doc.line(x1,y1,x2,y2);};
+    // lay out "Label: value" items, putting two on one line when they fit
+    const layoutItems=(items,maxW)=>{const lines=[];let cur=[],curW=0;items.forEach(it=>{const w=tw(it[0]+':')+4+tw(String(it[1]||'-'),true);if(cur.length&&curW+16+w<=maxW){cur.push(it);curW+=16+w}else{if(cur.length)lines.push(cur);cur=[it];curW=w}});if(cur.length)lines.push(cur);return lines;};
+    const drawItemLine=(line,x,y)=>{let cx=x;line.forEach(it=>{const lb=it[0]+':';tcol(lb,cx,y,{color:GRAY});cx+=tw(lb)+4;const v=String(it[1]||'-');tcol(v,cx,y,{b:true});cx+=tw(v,true)+16;});};
 
     const drawHeader=(first)=>{
       if(first){
-        set(20,true); const tw=doc.getTextWidth('TAX INVOICE'); const nameW=Math.max(120,MW-tw-24);
-        const nl=wrap(supplierName,nameW,14,true).slice(0,2);
-        nl.forEach((l,i)=>tcol(l,ML,48+i*15,{size:14,b:true}));
-        const ay=48+nl.length*15-2;
-        const al=wrap(String(contractor.address||'').replace(/\s*\n\s*/g,', '),nameW,7.8,false).slice(0,2);
-        al.forEach((l,i)=>tcol(l,ML,ay+i*9.5,{size:7.8,color:GRAY}));
-        tcol('TAX INVOICE',MR,50,{size:20,b:true,align:'right'});
-        tcol(interStateBill?'Inter-state supply (IGST)':'Intra-state supply (CGST + SGST)',MR,66,{size:8,color:GRAY,align:'right'});
-        const ruleY=Math.max(76,ay+al.length*9.5+2); hr(ML,ruleY,MR,ruleY,1.8); return ruleY+14;
+        tcol('TAX INVOICE',PW/2,52,{size:20,b:true,align:'center'});
+        tcol(interStateBill?'Inter-state supply (IGST)':'Intra-state supply (CGST + SGST)',PW/2,69,{color:GRAY,align:'center'});
+        hr(ML,77,MR,77,1.8); return 90;
       }
-      tcol(supplierName,ML,40,{size:11,b:true});
-      tcol('TAX INVOICE (contd.)',MR,40,{size:11,b:true,align:'right'});
-      tcol('Invoice No: '+(invoice.invoice_number||''),MR,53,{size:8,color:GRAY,align:'right'});
-      hr(ML,60,MR,60,1.2); return 76;
+      tcol('TAX INVOICE (contd.)',PW/2,50,{size:14,b:true,align:'center'});
+      tcol('Invoice No: '+(invoice.invoice_number||''),PW/2,65,{color:GRAY,align:'center'});
+      hr(ML,72,MR,72,1.2); return 86;
     };
     let y=drawHeader(true);
     const ensure=(h,redraw)=>{if(y+h>PAGE_BOTTOM){doc.addPage();y=drawHeader(false);if(redraw)redraw();return true}return false;};
@@ -1442,73 +1446,71 @@ async function printMaterialInvoice(id){
     // Invoice facts strip
     {
       const cells=[['Invoice No',invoice.invoice_number||''],['Invoice Date',fmtDate(invoice.invoice_date)],['PO No',poNo],['Billing Period',`${fmtDate(invoice.from_date)} to ${fmtDate(invoice.to_date)}`]];
-      const ws=[1.25,0.95,1.1,1.55], tot=ws.reduce((a,b)=>a+b,0), h=40;
+      const ws=[1.2,0.95,1.05,1.75], tot=ws.reduce((a,b)=>a+b,0), h=38;
       rbox(ML,y,MW,h); let cx=ML;
-      cells.forEach((c,i)=>{const cw=MW*ws[i]/tot; if(i)hr(cx,y+9,cx,y+h-9,0.6); labl(c[0],cx+12,y+15); const v=String(c[1]||'-'); tcol(v,cx+12,y+30,{size:fitSize(v,cw-20,11,7.5,true),b:true}); cx+=cw;});
-      y+=h+10;
+      cells.forEach((c,i)=>{const cw=MW*ws[i]/tot; if(i)hr(cx,y+7,cx,y+h-7,0.6); tcol(c[0],cx+10,y+15,{color:GRAY}); tcol(String(c[1]||'-'),cx+10,y+30,{b:true}); cx+=cw;});
+      y+=h+8;
     }
 
     // Supplier and recipient cards
     {
-      const cw=(MW-14)/2;
-      const supLines=wrap(String(contractor.address||'').replace(/\s*\n\s*/g,', '),cw-28,8.6,false).slice(0,4);
-      const cusLines=['Unit: Bhadrachalam, Sarapaka','Burgampahad Mandal','Bhadradri Kothagudem District','Telangana - 507128'];
-      const supRows=[['Cell',phone||'-'],['Vendor Code',supplierCode||'-'],['PAN',supplierPan||'-'],['GSTIN',supplierGstin||'-']];
-      const cusRows=[['PAN',customerPan],['GSTIN',customerGstin]];
-      const nameLines=(n)=>wrap(n,cw-28,11,true).slice(0,2);
+      const cw=(MW-14)/2, inner=cw-22;
+      const supLines=wrap(String(contractor.address||'').replace(/\s*\n\s*/g,', '),inner,F,false).slice(0,4);
+      const cusLines=wrap('Unit: Bhadrachalam, Sarapaka, Burgampahad Mandal, Bhadradri Kothagudem District, Telangana - 507128',inner,F,false);
+      const supItems=layoutItems([['Cell',phone],['Vendor Code',supplierCode],['PAN',supplierPan],['GSTIN',supplierGstin]],inner);
+      const cusItems=layoutItems([['PAN',customerPan],['GSTIN',customerGstin]],inner);
+      const nameLines=(n)=>wrap(n,inner,F,true).slice(0,2);
       const sn=nameLines(supplierName), cn=nameLines(customerName);
-      const hSup=32+sn.length*13+supLines.length*11+5+supRows.length*12.5+6, hCus=32+cn.length*13+cusLines.length*11+5+cusRows.length*12.5+6;
-      const h=Math.max(hSup,hCus);
-      const card=(x0,title,nl,lines,rows)=>{
-        rbox(x0,y,cw,h); labl(title,x0+14,y+15);
-        let cy=y+32; nl.forEach(l=>{tcol(l,x0+14,cy,{size:11,b:true});cy+=13;});
-        lines.forEach(l=>{tcol(l,x0+14,cy,{size:8.6,color:GRAY});cy+=11;});
-        cy+=5; rows.forEach(r=>{labl(r[0],x0+14,cy);tcol(String(r[1]),x0+14+62,cy,{size:8.8,b:true});cy+=12.5;});
+      const hFor=(nl,lines,items)=>16+nl.length*13+lines.length*13+3+items.length*13+8;
+      const h=Math.max(hFor(sn,supLines,supItems),hFor(cn,cusLines,cusItems));
+      const card=(x0,title,nl,lines,items)=>{
+        rbox(x0,y,cw,h); tcol(title,x0+11,y+15,{color:GRAY});
+        let cy=y+31; nl.forEach(l=>{tcol(l,x0+11,cy,{b:true});cy+=13;});
+        lines.forEach(l=>{tcol(l,x0+11,cy);cy+=13;});
+        cy+=3; items.forEach(l=>{drawItemLine(l,x0+11,cy);cy+=13;});
       };
-      card(ML,'From (Supplier)',sn,supLines,supRows);
-      card(ML+cw+14,'To (Recipient)',cn,cusLines,cusRows);
+      card(ML,'From (Supplier)',sn,supLines,supItems);
+      card(ML+cw+14,'To (Recipient)',cn,cusLines,cusItems);
+      y+=h+8;
+    }
+
+    // Supply details + reference lines
+    {
+      const refText='Ref: Agreement No: PO No: '+poNo;
+      const lines=layoutItems([['HSN Code',hsn],['Material',material],['Payment','E-Payment'],['Place of Supply','ITC Ltd - PSPD, Sarapaka (Telangana State)']],MW-20);
+      const h=8+lines.length*14+4+2*14+4;
+      rbox(ML,y,MW,h);
+      let cy=y+16; lines.forEach(l=>{drawItemLine(l,ML+10,cy);cy+=14;});
+      cy+=4; tcol(refText,PW/2,cy,{b:true,align:'center'});
+      tcol('Direct supply to ITC Ltd PSPD Sarapaka (Telangana State)',PW/2,cy+14,{b:true,align:'center'});
       y+=h+10;
     }
 
-    // Supply details (compact strip + reference lines)
-    {
-      const cells=[['HSN Code',hsn],['Material',material],['Place of Supply','ITC Ltd - PSPD, Sarapaka (Telangana State)'],['Payment','E-Payment']];
-      const ws=[0.8,1.4,2.2,0.85], tot=ws.reduce((a,b)=>a+b,0), h=40;
-      rbox(ML,y,MW,h); let cx=ML;
-      cells.forEach((c,i)=>{const cw=MW*ws[i]/tot; if(i)hr(cx,y+9,cx,y+h-9,0.6); labl(c[0],cx+12,y+15); const v=String(c[1]||'-'); tcol(v,cx+12,y+30,{size:fitSize(v,cw-20,10,6.8,true),b:true}); cx+=cw;});
-      y+=h+15;
-      const refText='Ref: Agreement No: PO No: '+poNo;
-      tcol(refText,PW/2,y,{size:fitSize(refText,MW-40,10,8,true),b:true,align:'center'});
-      tcol('Direct supply to ITC Ltd PSPD Sarapaka (Telangana State)',PW/2,y+13,{size:9,b:true,align:'center'});
-      y+=25;
-    }
-
-    // Weighment table (repeats its header on every page)
+    // Weighment table (header repeats on every page)
     const t1=[ML,ML+MW*0.09,ML+MW*0.26,ML+MW*0.52,ML+MW*0.77,MR];
-    const rowH=17, headH=21;
+    const rowH=16, headH=20;
     const drawT1Head=()=>{
-      labl('Weighment details',ML,y+2); y+=6;
       sbox(ML,y,MW,headH,0.9); for(let i=1;i<t1.length-1;i++)hr(t1[i],y,t1[i],y+headH,0.6);
-      ['S.No','Date','WC Number','Truck Number','Qty (MT)'].forEach((v,i)=>tcol(v,(t1[i]+t1[i+1])/2,y+14.5,{size:8.5,b:true,align:'center'}));
+      ['S.No','Date','WC Number','Truck Number','Qty (MT)'].forEach((v,i)=>tcol(v,(t1[i]+t1[i+1])/2,y+14,{b:true,align:'center'}));
       y+=headH;
     };
-    ensure(8+headH+rowH*2+10); drawT1Head();
+    ensure(headH+rowH*2+10); drawT1Head();
     enriched.forEach((x,i)=>{
       ensure(rowH,drawT1Head);
       sbox(ML,y,MW,rowH,0.6); for(let c=1;c<t1.length-1;c++)hr(t1[c],y,t1[c],y+rowH,0.6);
-      const my=y+rowH/2+3.4;
-      tcol(String(i+1),(t1[0]+t1[1])/2,my,{size:9,align:'center'});
-      tcol(fmtDate(x.wc_date||x.load?.load_date||invoice.from_date),(t1[1]+t1[2])/2,my,{size:9,align:'center'});
-      tcol(x.wc_number||x.weighment_card_number||'',(t1[2]+t1[3])/2,my,{size:9,align:'center'});
-      tcol(String(x.vehicle_number||x.load?.vehicle_master?.vehicle_number||'').toUpperCase(),(t1[3]+t1[4])/2,my,{size:9,align:'center'});
-      tcol(qty3(x.approved_qty),t1[5]-10,my,{size:9,align:'right'});
+      const my=y+rowH/2+3.8;
+      tcol(String(i+1),(t1[0]+t1[1])/2,my,{align:'center'});
+      tcol(fmtDate(x.wc_date||x.load?.load_date||invoice.from_date),(t1[1]+t1[2])/2,my,{align:'center'});
+      tcol(x.wc_number||x.weighment_card_number||'',(t1[2]+t1[3])/2,my,{align:'center'});
+      tcol(String(x.vehicle_number||x.load?.vehicle_master?.vehicle_number||'').toUpperCase(),(t1[3]+t1[4])/2,my,{align:'center'});
+      tcol(qty3(x.approved_qty),t1[5]-10,my,{align:'right'});
       y+=rowH;
     });
     ensure(rowH,drawT1Head);
     sbox(ML,y,MW,rowH,0.9); hr(t1[4],y,t1[4],y+rowH,0.6);
-    tcol('Total Qty',t1[4]-10,y+rowH/2+3.6,{size:9.5,b:true,align:'right'});
-    tcol(qty3(invoice.total_qty),t1[5]-10,y+rowH/2+3.6,{size:9.5,b:true,align:'right'});
-    y+=rowH+14;
+    tcol('Total Qty',t1[4]-10,y+rowH/2+3.8,{b:true,align:'right'});
+    tcol(qty3(invoice.total_qty),t1[5]-10,y+rowH/2+3.8,{b:true,align:'right'});
+    y+=rowH+10;
 
     // Charges table
     const materialRate=num(enriched[0]?.wood_rate||po.wood_rate||0);
@@ -1528,28 +1530,27 @@ async function printMaterialInvoice(id){
       ['Total Tax Amount','','',moneyPlain(tax)],
       ['Total Invoice Value','','',moneyPlain(invoice.invoice_total)]
     ];
-    const sc=[ML,ML+MW*0.46,ML+MW*0.62,ML+MW*0.80,MR];
-    const h2=21, rh=17, blockH=h2+rh*rows.length;
-    ensure(blockH+140);     // keep charges, words and signature together
-    labl('Invoice value',ML,y+2); y+=6;
+    const sc=[ML,ML+MW*0.50,ML+MW*0.65,ML+MW*0.79,MR];
+    const h2=20, rh=16, blockH=h2+rh*rows.length;
+    ensure(blockH+112);     // keep charges, words and signature together
     const top=y;
     sbox(ML,top,MW,blockH,0.9);
     hr(sc[1],top,sc[1],top+blockH,0.6); hr(sc[2],top,sc[2],top+blockH,0.6); hr(sc[3],top,sc[3],top+blockH,0.6);
     hr(ML,top+h2,MR,top+h2,0.9);
-    ['Particulars','Quantity','Rate','Amount (Rs.)'].forEach((v,i)=>tcol(v,(sc[i]+sc[i+1])/2,top+14,{size:9,b:true,align:'center'}));
+    ['Particulars','Quantity','Rate','Amount (Rs.)'].forEach((v,i)=>tcol(v,(sc[i]+sc[i+1])/2,top+14,{b:true,align:'center'}));
     const boldRows=['Total','Gross Amount','Total Tax Amount','Total Invoice Value'];
     rows.forEach((r,i)=>{
       const ry=top+h2+i*rh, bold=boldRows.includes(r[0]);
       if(i>=1){ if(i<=2){hr(ML,ry,sc[1],ry,0.6);hr(sc[2],ry,MR,ry,0.6);} else hr(ML,ry,MR,ry,r[0]==='Total Invoice Value'?1.4:0.6); }
-      const my=ry+rh/2+3.6;
-      tcol(r[0],ML+8,my,{size:fitSize(r[0],(sc[1]-sc[0])-16,9.5,7.5,bold),b:bold});
-      if(i>=3&&r[1])tcol(r[1],(sc[1]+sc[2])/2,my,{size:9.5,b:bold,align:'center'});
-      if(r[2])tcol(r[2],(sc[2]+sc[3])/2,my,{size:9.5,b:bold,align:'center'});
-      tcol(r[3],sc[4]-8,my,{size:9.5,b:bold,align:'right'});
+      const my=ry+rh/2+3.8;
+      tcol(r[0],ML+8,my,{b:bold});
+      if(i>=3&&r[1])tcol(r[1],(sc[1]+sc[2])/2,my,{b:bold,align:'center'});
+      if(r[2])tcol(r[2],(sc[2]+sc[3])/2,my,{b:bold,align:'center'});
+      tcol(r[3],sc[4]-8,my,{b:bold,align:'right'});
     });
     // one merged Quantity cell across Material + Handling + FSC rows
-    tcol(qty3(invoice.total_qty),(sc[1]+sc[2])/2,top+h2+rh*1.5+3.6,{size:9.5,align:'center'});
-    y=top+blockH+20;
+    tcol(qty3(invoice.total_qty),(sc[1]+sc[2])/2,top+h2+rh*1.5+3.8,{align:'center'});
+    y=top+blockH+16;
 
     // Amount in words
     const qtyWords=n=>{
@@ -1565,18 +1566,18 @@ async function printMaterialInvoice(id){
       else s+=' RUPEES ONLY';
       return s;
     };
-    labl('Quantity',ML,y); tcol(qtyWords(invoice.total_qty),ML+66,y,{size:9.5});
-    y+=16;
-    labl('Amount',ML,y);
-    const aw=wrap(amountWords(invoice.invoice_total),MW-66,9.5,false);
-    aw.forEach((ln,i)=>tcol(ln,ML+66,y+i*13,{size:9.5}));
-    y+=aw.length*13+16;
+    const qw=wrap(qtyWords(invoice.total_qty),MW-72,F,false);
+    tcol('Quantity:',ML,y,{color:GRAY}); qw.forEach((ln,i)=>tcol(ln,ML+72,y+i*13));
+    y+=qw.length*13+3;
+    const aw=wrap(amountWords(invoice.invoice_total),MW-72,F,false);
+    tcol('Amount:',ML,y,{color:GRAY}); aw.forEach((ln,i)=>tcol(ln,ML+72,y+i*13));
+    y+=aw.length*13+14;
 
     // Signature
-    tcol('Yours faithfully',ML,y,{size:9.5});
-    tcol(`For ${supplierName}`,MR,y,{size:fitSize(`For ${supplierName}`,300,10,7,true),b:true,align:'right'});
-    hr(MR-170,y+36,MR,y+36,0.8);
-    tcol('Authorised Signatory',MR,y+48,{size:8,color:GRAY,align:'right'});
+    tcol('Yours faithfully',ML,y);
+    tcol(`For ${supplierName}`,MR,y,{b:true,align:'right'});
+    hr(MR-170,y+32,MR,y+32,0.8);
+    tcol('Authorised Signatory',MR,y+46,{color:GRAY,align:'right'});
 
     const filename=`${wmContractorPrefix()}_${wmFileSafe(invoice.invoice_number||id)}_${wmFileSafe(wmFinancialYear(invoice.invoice_date))}_${wmBillPeriodLabel(invoice.from_date,invoice.to_date)}.pdf`;
     doc.save(filename);
