@@ -1491,10 +1491,10 @@ async function printMaterialInvoice(id){
     }
 
     // Weighment table (header repeats on every page)
-    const t1=[ML,ML+MW*0.09,ML+MW*0.26,ML+MW*0.52,ML+MW*0.77,MR];
+    const t1=[ML,ML+MW*0.09,ML+MW*0.26,ML+MW*0.50,ML+MW*0.71,ML+MW*0.86,MR];
     const drawT1Head=()=>{
       sbox(ML,y,MW,headH,0.9); for(let i=1;i<t1.length-1;i++)hr(t1[i],y,t1[i],y+headH,0.6);
-      ['S.No','Date','WC Number','Truck Number','Qty (MT)'].forEach((v,i)=>tcol(v,(t1[i]+t1[i+1])/2,y+14,{b:true,align:'center'}));
+      ['S.No','Date','WC Number','Truck Number','Qty','UOM'].forEach((v,i)=>tcol(v,(t1[i]+t1[i+1])/2,y+14,{b:true,align:'center'}));
       y+=headH;
     };
     ensure(headH+rowH*2+10); drawT1Head();
@@ -1506,13 +1506,15 @@ async function printMaterialInvoice(id){
       tcol(fmtDate(x.wc_date||x.load?.load_date||invoice.from_date),(t1[1]+t1[2])/2,my,{align:'center'});
       tcol(x.wc_number||x.weighment_card_number||'',(t1[2]+t1[3])/2,my,{align:'center'});
       tcol(String(x.vehicle_number||x.load?.vehicle_master?.vehicle_number||'').toUpperCase(),(t1[3]+t1[4])/2,my,{align:'center'});
-      tcol(qty3(x.approved_qty),t1[5]-10,my,{align:'right'});
+      tcol(qty3(x.approved_qty),(t1[4]+t1[5])/2,my,{align:'center'});
+      tcol('MT',(t1[5]+t1[6])/2,my,{align:'center'});
       y+=rowH;
     });
     ensure(rowH,drawT1Head);
-    sbox(ML,y,MW,rowH,0.9); hr(t1[4],y,t1[4],y+rowH,0.6);
-    tcol('Total Qty',t1[4]-10,y+rowH/2+3.8,{b:true,align:'right'});
-    tcol(qty3(invoice.total_qty),t1[5]-10,y+rowH/2+3.8,{b:true,align:'right'});
+    sbox(ML,y,MW,rowH,0.9); hr(t1[4],y,t1[4],y+rowH,0.6); hr(t1[5],y,t1[5],y+rowH,0.6);
+    tcol('Total Qty',(t1[0]+t1[4])/2,y+rowH/2+3.8,{b:true,align:'center'});
+    tcol(qty3(invoice.total_qty),(t1[4]+t1[5])/2,y+rowH/2+3.8,{b:true,align:'center'});
+    tcol('MT',(t1[5]+t1[6])/2,y+rowH/2+3.8,{b:true,align:'center'});
     y+=rowH+SP;
 
     // Charges table
@@ -1533,23 +1535,23 @@ async function printMaterialInvoice(id){
       ['Total Tax Amount','','',moneyPlain(tax)],
       ['Total Invoice Value','','',moneyPlain(invoice.invoice_total)]
     ];
-    const sc=[ML,ML+MW*0.50,ML+MW*0.65,ML+MW*0.79,MR];
+    const sc=[ML,ML+MW*0.44,ML+MW*0.63,ML+MW*0.815,MR];
     const h2=rowH+2, rh=rowH-(nL<=2?1:0), blockH=h2+rh*rows.length;
     ensure(blockH+104);     // keep charges, words and signature together
     const top=y;
     sbox(ML,top,MW,blockH,0.9);
     hr(sc[1],top,sc[1],top+blockH,0.6); hr(sc[2],top,sc[2],top+blockH,0.6); hr(sc[3],top,sc[3],top+blockH,0.6);
     hr(ML,top+h2,MR,top+h2,0.9);
-    ['Particulars','Quantity','Rate','Amount (Rs.)'].forEach((v,i)=>tcol(v,(sc[i]+sc[i+1])/2,top+14,{b:true,align:'center'}));
+    ['Particulars','Quantity','Rate','Amount'].forEach((v,i)=>tcol(v,(sc[i]+sc[i+1])/2,top+14,{b:true,align:'center'}));
     const boldRows=['Total','Gross Amount','Total Tax Amount','Total Invoice Value'];
     rows.forEach((r,i)=>{
       const ry=top+h2+i*rh, bold=boldRows.includes(r[0]);
       if(i>=1){ if(i<=2){hr(ML,ry,sc[1],ry,0.6);hr(sc[2],ry,MR,ry,0.6);} else hr(ML,ry,MR,ry,r[0]==='Total Invoice Value'?1.4:0.6); }
       const my=ry+rh/2+3.8;
-      tcol(r[0],ML+8,my,{b:bold});
+      tcol(r[0],(sc[0]+sc[1])/2,my,{b:bold,align:'center'});
       if(i>=3&&r[1])tcol(r[1],(sc[1]+sc[2])/2,my,{b:bold,align:'center'});
       if(r[2])tcol(r[2],(sc[2]+sc[3])/2,my,{b:bold,align:'center'});
-      tcol(r[3],sc[4]-8,my,{b:bold,align:'right'});
+      tcol(r[3],(sc[3]+sc[4])/2,my,{b:bold,align:'center'});
     });
     // one merged Quantity cell across Material + Handling + FSC rows
     tcol(qty3(invoice.total_qty),(sc[1]+sc[2])/2,top+h2+rh*1.5+3.8,{align:'center'});
@@ -1570,10 +1572,10 @@ async function printMaterialInvoice(id){
       return s;
     };
     const qw=wrap(qtyWords(invoice.total_qty),MW-72,F,false);
-    tcol('Quantity:',ML,y,{color:GRAY}); qw.forEach((ln,i)=>tcol(ln,ML+72,y+i*13));
+    tcol('Qty :',ML,y,{color:GRAY}); qw.forEach((ln,i)=>tcol(ln,ML+72,y+i*13));
     y+=qw.length*13+3;
     const aw=wrap(amountWords(invoice.invoice_total),MW-72,F,false);
-    tcol('Amount:',ML,y,{color:GRAY}); aw.forEach((ln,i)=>tcol(ln,ML+72,y+i*13));
+    tcol('Amount :',ML,y,{color:GRAY}); aw.forEach((ln,i)=>tcol(ln,ML+72,y+i*13));
     y+=aw.length*13+14;
 
     // Signature
