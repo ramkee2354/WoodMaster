@@ -439,9 +439,9 @@ function stmtPdf(){
   const cell=(i,t,yy,o={})=>{const al=o.align||'center';const x=al==='right'?xs[i+1]-7:al==='left'?xs[i]+6:(xs[i]+xs[i+1])/2;txt(t,x,yy,{...o,align:al})};
   const hline=(yy,w=0.5,x1=ML,x2=ML+MW)=>{doc.setLineWidth(w);doc.setDrawColor(0,0,0);doc.line(x1,yy,x2,yy)};
   const vlines=(yy,h)=>{doc.setLineWidth(0.3);doc.setDrawColor(150,150,150);for(let i=1;i<xs.length-1;i++)doc.line(xs[i],yy,xs[i],yy+h);doc.setDrawColor(0,0,0)};
-  const thead=()=>{doc.setFillColor(225,225,225);doc.rect(ML,y,MW,RH+6,'F');hline(y,0.9);hline(y+RH+6,0.9);C.forEach((c,i)=>cell(i,c.h,y+16,{b:true,size:7.8}));vlines(y,RH+6);y+=RH+6};
+  const thead=()=>{doc.setFillColor(225,225,225);doc.rect(ML,y,MW,RH+6,'F');hline(y,0.9);hline(y+RH+6,0.9);C.forEach((c,i)=>{const ws=c.h.split(' '),al=c.a==='r'?'right':'center';if(ws.length>1)ws.forEach((t,k)=>cell(i,t,y+(k?22:12),{b:true,size:7.8,align:al}));else cell(i,c.h,y+17,{b:true,size:7.8,align:al})});vlines(y,RH+6);y+=RH+6};
   const head=(first)=>{y=36;if(first){txt(m.firm,PW/2,y+8,{b:true,size:17,align:'center'});txt(m.title,PW/2,y+28,{b:true,size:12,align:'center'});txt(m.period,PW/2,y+44,{size:10,align:'center'});hline(y+54,1.2);y+=66;
-      const cards=m.cards.slice(1),n=cards.length,cw=MW/n;cards.forEach((c,i)=>{const x=ML+i*cw;doc.setLineWidth(0.6);doc.setDrawColor(0,0,0);doc.rect(x+(i?3:0),y,cw-(i&&i<n-1?6:3),38);txt(c[0],x+cw/2,y+14,{size:7.5,align:'center'});txt(c[1],x+cw/2,y+30,{b:true,size:11,align:'center'})});y+=54}
+      const cards=m.cards.slice(1),n=cards.length,g=8,cw=(MW-(n-1)*g)/n;cards.forEach((c,i)=>{const x=ML+i*(cw+g);doc.setLineWidth(0.6);doc.setDrawColor(0,0,0);doc.rect(x,y,cw,38);txt(c[0].replace('₹','Rs.'),x+cw/2,y+14,{size:7.5,align:'center'});txt(c[1],x+cw/2,y+30,{b:true,size:11,align:'center'})});y+=54}
     else{txt(m.firm+'  —  '+m.title+'  ('+m.period.replace('Period: ','')+')',ML,y+8,{b:true,size:9.5});hline(y+14,0.8);y+=26}
     thead()};
   head(true);
