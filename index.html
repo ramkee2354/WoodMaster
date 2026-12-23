@@ -1576,7 +1576,14 @@ async function printMaterialInvoice(id){
       return {...x,load,vehicle_number:x.vehicle_number||load?.vehicle_master?.vehicle_number||''};
     });
     const firstLoad=enriched.find(x=>x.load)||{};
-    const po=firstLoad.load?.po_master||{};
+    // Bills are PO-wise: the PO printed on the bill is the PO that was selected when the invoice was created.
+    let invoicePo=null;
+    if(invoice.po_id){
+      const pr=await sb.from('po_master').select('*').eq('id',invoice.po_id).eq('contractor_id',invoice.contractor_id).maybeSingle();
+      if(pr.error)throw pr.error;
+      invoicePo=pr.data||null;
+    }
+    const po=invoicePo||firstLoad.load?.po_master||{};
 
     let customer=po.customer_master||{};
     if(!customer?.customer_name && po.customer_id){
@@ -1676,7 +1683,7 @@ async function printMaterialInvoice(id){
       const items=[['Period From',`${fmtDate(invoice.from_date)} To ${fmtDate(invoice.to_date)}`],['HSN Code',hsn],['Material',material],['Place of Supply','ITC Ltd - PSPD, Sarapaka (Telangana State)'],['Payment','E-Payment']];
       items.forEach((it,i)=>{tcol(String(i+1),ML,y);tcol(it[0],ML+16,y);tcol(': '+it[1],ML+112,y);y+=15;});
       y+=SP-2;
-      tcol('Ref: Agreement No: PO No: '+poNo,PW/2,y,{b:true,align:'center'}); y+=16;
+      tcol('Ref: Purchase Order Number : '+poNo,PW/2,y,{b:true,align:'center'}); y+=16;
       tcol('Direct supply to ITC Ltd PSPD Sarapaka (Telangana State)',PW/2,y,{b:true,align:'center'}); y+=SP+8;
     }
 
